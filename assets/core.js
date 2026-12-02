@@ -118,6 +118,19 @@
     st.checkpoints.forEach(cp => { cp.enabled = want.includes(cp.id) || cp.core; cp.activeFrom = 1; cp.activeTo = null; cp.paused = false; });
   };
 
+  // 設定觀測站實際位置（現場勘查後填入）。交棒區固定為每棒終點；回傳錯誤訊息或 null
+  RC.setCpKm = function (st, id, km) {
+    const cp = RC.cpById(st, id); if (!cp) return "找不到觀測站";
+    if (cp.core) return `交棒區固定在每棒終點 ${st.legKm}K`;
+    const v = Math.round(+km * 100) / 100;
+    if (!(v > 0 && v < st.legKm)) return `公里數要大於 0、小於 ${st.legKm}`;
+    const clash = st.checkpoints.find(c => c !== cp && Math.abs(c.km - v) < 0.1);
+    if (clash) return `和「${clash.name}」（${clash.km}K）太近，至少相隔 0.1K`;
+    const autoName = /^[\d.]+K 觀測站$/.test(cp.name);   // 名稱還是預設格式就跟著改
+    cp.km = v; if (autoName) cp.name = `${v}K 觀測站`;
+    return null;
+  };
+
   /* ---------- 計算 ---------- */
   const TIMED = e => e.status === "ok" || e.status === "flag";
   // 某隊某棒某觀測站的有效觀測（同一格有多筆時取最後回報那筆，並列為異常）
@@ -403,7 +416,7 @@
     const L = RC.focusLeg(st), seg = RC.cpsShown(st).length >= 2 ? RC.segments(st, "ntu", L).map((s, i) => ({ s, o: RC.segments(st, "nccu", L)[i] })) : [];
     const segTxt = seg.filter(x => x.s.sec != null && x.o.sec != null).map(x => `${x.s.from}–${x.s.to}K ${RC.fmtSigned(x.o.sec - x.s.sec)} 秒`);
     if (segTxt.length) out.push(`<b>第 ${L} 棒分段：</b>${segTxt.join("、")}（正值＝台大較快）。`);
-    else if (RC.cpsShown(st).length < 2) out.push("<b>分段：</b>目前只有交棒區觀測站，無法分析棒次中段的攻防；需要時可增加 2.1K 標兵。");
+    else if (RC.cpsShown(st).length < 2) out.push("<b>分段：</b>目前只有交棒區觀測站，無法分析棒次中段的攻防；需要時可在棒次中段增加標兵。");
     if (stats && stats.bestLeg) out.push(`<b>關鍵棒次：</b>單棒最大追回為第 ${stats.bestLeg.L} 棒 ${RC.fmtSigned(stats.bestLeg.c)} 秒${stats.worstLeg && stats.worstLeg.c < 0 ? `；最大失分為第 ${stats.worstLeg.L} 棒 ${RC.fmtSigned(stats.worstLeg.c)} 秒` : ""}。`);
     if (pj.base) {
       const per = pj.remaining ? Math.abs(pj.nowAdv ?? 0) / pj.remaining : 0;

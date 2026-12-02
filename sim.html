@@ -72,16 +72,19 @@
   UI.header("sim");
   const $ = s => document.querySelector(s), esc = UI.esc;
   let timer = null;
-  const STAFF_NOTE = {
-    1: "只有 4.2K 交棒區：知道每棒完成後的差距與棒次攻防，看不到棒次中段。",
-    2: "2.1K＋4.2K：可以看到每棒前後半段誰比較快，即時性提高。",
-    3: "2.1K＋3.5K＋4.2K：最完整，可以看到最後 0.7K 的衝刺攻防。"
+  const STAFF_NOTE = st => {   // 公里數依觀測站設定，不寫死
+    const km = id => RC.cpById(st, id)?.km, L = st.legKm;
+    return {
+      1: `只有 ${L}K 交棒區：知道每棒完成後的差距與棒次攻防，看不到棒次中段。`,
+      2: `${km("cp21")}K＋${L}K：可以看到每棒前後半段誰比較快，即時性提高。`,
+      3: `${km("cp21")}K＋${km("cp35")}K＋${L}K：最完整，可以看到最後 ${Math.round((L - km("cp35")) * 10) / 10}K 的衝刺攻防。`
+    }[st.staffMode] || `自訂 ${st.checkpoints.filter(c => c.enabled).length} 個觀測站。`;
   };
   function render() {
     const st = RC.get();
     UI.refreshMode();
     $("#staff").innerHTML = [1, 2, 3].map(n => `<button type="button" data-n="${n}" class="${st.staffMode === n ? "on" : ""}">${n} 位標兵<small>${RC.STAFF_MODES[n].cps.map(id => RC.cpById(st, id)?.km + "K").join("＋")}</small></button>`).join("");
-    $("#staffNote").textContent = STAFF_NOTE[st.staffMode] || "";
+    $("#staffNote").textContent = STAFF_NOTE(st);
     $("#scen").innerHTML = Object.entries(RC.SCENARIOS).map(([k, s]) => `<button type="button" data-s="${k}" class="${st.mode === "sim" && st.sim.scenario === k ? "on" : ""}"><b>${s.name}</b><small>${s.desc}</small></button>`).join("");
     const end = RC.simEnd(st), sl = $("#slider");
     sl.max = Math.ceil(end); if (document.activeElement !== sl) sl.value = st.mode === "sim" ? Math.round(st.sim.clock) : 0;

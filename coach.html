@@ -68,7 +68,7 @@
     <div class="card scroll" style="margin-top:10px">
       <table class="t cpt" id="cpTbl"></table>
       <div class="ctrl" style="margin-top:10px"><button class="btn" id="addCp">＋ 新增觀測站</button></div>
-      <p class="small muted" style="margin:8px 0 0">「啟用棒次」可設定中途加入或撤離（例如第 4 棒才到位）；未啟用期間不算漏報。有資料的觀測站不能刪除，只能停用，歷史資料會保留。每個觀測站的專屬網址傳給該位標兵，開啟後加入主畫面即可。Prototype 沒有身分驗證，正式版需登入授權。</p>
+      <p class="small muted" style="margin:8px 0 0">「公里」請在現場勘查、確認標兵實際站的位置後填入（可到小數點後兩位，例如 2.15）；名稱若是預設的「○K 觀測站」會自動跟著改，交棒區固定在每棒終點。「啟用棒次」可設定中途加入或撤離（例如第 4 棒才到位）；未啟用期間不算漏報。有資料的觀測站不能刪除，只能停用，歷史資料會保留。每個觀測站的專屬網址傳給該位標兵，開啟後加入主畫面即可。Prototype 沒有身分驗證，正式版需登入授權。</p>
     </div>
     <div class="card" style="margin-top:10px">
       <div class="two">
@@ -164,7 +164,7 @@
       $("#cpTbl").innerHTML = `<thead><tr><th>觀測站</th><th>公里</th><th>標兵</th><th>啟用</th><th>暫停</th><th>核心</th><th>啟用棒次</th><th>專屬網址</th><th></th></tr></thead><tbody>` +
         RC.cpsSorted(st).map(cp => `<tr data-id="${cp.id}">
           <td><input class="txt" data-k="name" value="${esc(cp.name)}"></td>
-          <td><input data-k="km" value="${cp.km}" inputmode="decimal" style="width:56px"></td>
+          <td><input data-k="km" value="${cp.km}" inputmode="decimal" style="width:60px" ${cp.core ? `disabled title="交棒區固定在每棒終點"` : `title="現場勘查後填入實際位置，可到小數點後兩位"`}></td>
           <td><input class="txt" data-k="reporter" value="${esc(cp.reporter)}" style="width:90px"></td>
           <td><input type="checkbox" data-k="enabled" ${cp.enabled ? "checked" : ""}></td>
           <td><input type="checkbox" data-k="paused" ${cp.paused ? "checked" : ""}></td>
@@ -176,11 +176,12 @@
         const s = RC.get(), cp = RC.cpById(s, i.closest("tr").dataset.id), k = i.dataset.k;
         if (k === "enabled" || k === "paused") cp[k] = i.checked;
         else if (k === "core") { s.checkpoints.forEach(c => c.core = false); cp.core = true; cp.enabled = true; }
-        else if (k === "km") { const v = +i.value; if (!(v > 0 && v <= s.legKm)) return UI.toast(`公里數要在 0–${s.legKm} 之間`); cp.km = v; }
+        else if (k === "km") { const err = RC.setCpKm(s, cp.id, i.value); if (err) { i.value = cp.km; return UI.toast(err); } }
         else if (k === "activeFrom") cp.activeFrom = Math.min(s.legs, Math.max(1, +i.value || 1));
         else if (k === "activeTo") cp.activeTo = i.value.trim() === "" ? null : Math.min(s.legs, Math.max(1, +i.value));
         else cp[k] = i.value.trim().slice(0, 20) || cp[k];
-        s.staffMode = 0; if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast("已更新觀測站");
+        if (k === "enabled" || k === "core") s.staffMode = 0;   // 只有改變哪些站啟用才算自訂配置；改位置、名稱不算
+        if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast("已更新觀測站");
       }));
       document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => UI.copy(b.dataset.copy, "已複製專屬網址"));
       document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const s = RC.get(), cp = RC.cpById(s, b.dataset.del); if (cp.core) return UI.toast("核心觀測站不能刪除"); if (!confirm(`刪除「${cp.name}」？`)) return; s.checkpoints = s.checkpoints.filter(c => c !== cp); s.staffMode = 0; RC.save(); });
@@ -189,8 +190,9 @@
   }
   $("#addCp").onclick = () => {
     const km = prompt("新觀測站的公里數（0–4.2，例如 1.0）"); if (km == null) return;
-    const v = +km; const s = RC.get(); if (!(v > 0 && v < s.legKm)) return UI.toast("公里數要大於 0、小於 4.2");
-    s.checkpoints.push({ id: "cp" + Date.now().toString(36), name: `${v}K 觀測站`, km: v, enabled: true, paused: false, core: false, reporter: `標兵 ${String.fromCharCode(65 + s.checkpoints.length)}`, activeFrom: 1, activeTo: null });
+    const s = RC.get(), cp = { id: "cp" + Date.now().toString(36), name: "0K 觀測站", km: -1, enabled: true, paused: false, core: false, reporter: `標兵 ${String.fromCharCode(65 + s.checkpoints.length)}`, activeFrom: 1, activeTo: null };
+    s.checkpoints.push(cp);
+    const err = RC.setCpKm(s, cp.id, km); if (err) { s.checkpoints.pop(); return UI.toast(err); }
     s.staffMode = 0; if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast("已新增觀測站");
   };
   $("#startT").onchange = e => { const s = RC.get(), t = RC.parseClock(e.target.value, s.teams.ntu.start); if (t == null) return UI.toast("格式：07:30:00"); RC.TEAMS.forEach(x => s.teams[x].start = t); if (s.mode === "sim") RC.simApply(s); RC.save(); };

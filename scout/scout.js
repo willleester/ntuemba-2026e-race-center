@@ -249,6 +249,8 @@
       <div class="info">
         <label class="field">標兵姓名或代號<input id="sName" value="${esc(S.name)}" placeholder="${esc(cp().reporter)}" maxlength="20"></label>
         <label class="field">負責的觀測站<select id="sCp">${RC.cpsSorted(s).map(c => `<option value="${c.id}" ${c.id === S.cpId ? "selected" : ""}>${esc(c.name)}（${c.km}K）${c.enabled ? "" : "・未啟用"}</option>`).join("")}</select></label>
+        <label class="field">這一站的實際位置（公里）<input id="sKm" type="number" inputmode="decimal" step="0.01" min="0.1" max="${s.legKm}" value="${cp().km}" ${cp().core ? "disabled" : ""}></label>
+        <p class="small mut" style="margin:-6px 0 12px">${cp().core ? `交棒區固定在每棒終點 ${s.legKm}K。` : "到賽道現場確認站點後填入，例如 2.15。改了以後戰情的分段距離與配速都會用新的公里數計算。"}</p>
         <p class="small mut" style="margin:-4px 0 0">目前配置：${esc(RC.STAFF_MODES[s.staffMode] ? RC.STAFF_MODES[s.staffMode].name : "自訂")}。專屬網址：<span class="num" style="word-break:break-all">${esc(base)}?cp=${esc(S.cpId)}</span></p>
       </div>
       <div class="info">
@@ -298,6 +300,12 @@
     const on = (id, ev, fn) => $(id) && $(id).addEventListener(ev, fn);
     on("#sName", "change", e => { S.name = e.target.value.trim(); saveSettings(); render(); });
     on("#sCp", "change", e => { S.cpId = e.target.value; saveSettings(); history.replaceState(null, "", "?cp=" + S.cpId); toast("已切換觀測站"); render(); });
+    on("#sKm", "change", e => {
+      const s = st(), err = RC.setCpKm(s, cp().id, e.target.value);
+      if (err) { e.target.value = cp().km; return toast(err); }
+      if (s.mode === "sim") RC.simApply(s);
+      RC.save(); toast(`已設定：${cp().name}（${cp().km}K）`);
+    });
     on("#sWake", "change", e => { S.wake = e.target.checked; saveSettings(); applyWake(); });
     on("#sVib", "change", e => { S.vibrate = e.target.checked; saveSettings(); });
     on("#sSnd", "change", e => { S.sound = e.target.checked; saveSettings(); });
