@@ -8,7 +8,7 @@
   "use strict";
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const VERSION = "scout-v2";
+  const VERSION = "scout-v3";
   const CLOUD = RC.isCloud;
   let claim = null, claimChecked = false, claimBusy = false;   // 雲端授權：{ cpId, name }
 
@@ -16,7 +16,7 @@
   const DB = { db: null };
   DB.open = () => new Promise((res, rej) => {
     if (!("indexedDB" in window)) return rej(new Error("no-idb"));
-    const r = indexedDB.open("rc2026e-scout", 1);
+    const r = indexedDB.open(CLOUD ? "rc2026e-scout-cloud" : "rc2026e-scout", 1);   // 雲端與本機模式分開存，練習資料不會被傳上雲端
     r.onupgradeneeded = () => { const d = r.result; d.createObjectStore("events", { keyPath: "eventId" }); d.createObjectStore("kv", { keyPath: "k" }); };
     r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error);
   });
@@ -39,8 +39,9 @@
   const flash = { ntu: null, nccu: null };
   let idbOK = true, syncing = false, lastSyncAt = null, lastSyncErr = null, wakeLock = null, installEvt = null;
 
-  const saveSettings = () => idbOK ? DB.setKV("settings", S).catch(() => {}) : (localStorage.setItem("rc2026e.scout.settings", JSON.stringify(S)), Promise.resolve());
-  const persist = ev => { local.set(ev.eventId, ev); return idbOK ? DB.put(ev) : (localStorage.setItem("rc2026e.scout.events", JSON.stringify([...local.values()])), Promise.resolve()); };
+  const LS = CLOUD ? "rc2026e.scout.cloud." : "rc2026e.scout.";
+  const saveSettings = () => idbOK ? DB.setKV("settings", S).catch(() => {}) : (localStorage.setItem(LS + "settings", JSON.stringify(S)), Promise.resolve());
+  const persist = ev => { local.set(ev.eventId, ev); return idbOK ? DB.put(ev) : (localStorage.setItem(LS + "events", JSON.stringify([...local.values()])), Promise.resolve()); };
   const online = () => navigator.onLine && !S.simOffline;
   const st = () => RC.get();
   const cp = () => RC.cpById(st(), S.cpId) || RC.coreCp(st());
@@ -368,9 +369,9 @@
   async function boot() {
     try { await DB.open(); } catch (e) { idbOK = false; }
     try {
-      const saved = idbOK ? await DB.getKV("settings") : JSON.parse(localStorage.getItem("rc2026e.scout.settings") || "null");
+      const saved = idbOK ? await DB.getKV("settings") : JSON.parse(localStorage.getItem(LS + "settings") || "null");
       if (saved) S = Object.assign({}, DEF, saved);
-      const evs = idbOK ? await DB.all() : JSON.parse(localStorage.getItem("rc2026e.scout.events") || "[]");
+      const evs = idbOK ? await DB.all() : JSON.parse(localStorage.getItem(LS + "events") || "[]");
       evs.forEach(e => local.set(e.eventId, e.syncState === "sending" ? Object.assign(e, { syncState: "saved" }) : e));   // 上次中斷的上傳改回待傳
     } catch (e) {}
     const q = new URLSearchParams(location.search);

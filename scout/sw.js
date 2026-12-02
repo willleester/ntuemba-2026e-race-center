@@ -1,6 +1,6 @@
 /* 全國E標兵 Service Worker：APP 外殼離線可用。
    回報資料不經過這裡（存在 IndexedDB），所以就算快取更新失敗也不會掉資料。 */
-const VERSION = "scout-v2";
+const VERSION = "scout-v3";
 const SHELL = [
   "./", "./index.html", "./scout.js", "./scout.css", "./manifest.webmanifest", "./manifest-cloud.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-64.png",
