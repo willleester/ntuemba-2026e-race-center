@@ -1,13 +1,16 @@
 /* 全國E標兵 PWA
    - 每次按下先寫進手機的 IndexedDB（就算沒網路、APP 被關掉也不會掉），再嘗試上傳。
    - 每筆有唯一 eventId 與版本號 rev；重送同一筆是冪等的，伺服器端以 eventId upsert。
-   - Prototype 的「伺服器」是同一個瀏覽器裡的戰情資料（RC.upsertEvent），不是多人即時同步。
-   - 正式版只要把 api.send() 換成呼叫 Race API（含標兵 token），其他流程不變。 */
+   - 本機模式（預設）：「伺服器」是同一個瀏覽器裡的戰情資料（RC.upsertEvent），不是多人即時同步。
+   - 雲端模式（?src=cloud）：上傳到 Firebase Firestore，多支手機與戰情中心即時同步；
+     標兵要先輸入該站授權碼，伺服器的安全規則只允許寫入被授權的觀測站。 */
 (function () {
   "use strict";
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const VERSION = "scout-v1";
+  const VERSION = "scout-v2";
+  const CLOUD = RC.isCloud;
+  let claim = null, claimChecked = false, claimBusy = false;   // 雲端授權：{ cpId, name }
 
   /* ---------- IndexedDB ---------- */
   const DB = { db: null };
@@ -41,7 +44,8 @@
   const online = () => navigator.onLine && !S.simOffline;
   const st = () => RC.get();
   const cp = () => RC.cpById(st(), S.cpId) || RC.coreCp(st());
-  const STATE_TXT = { saved: "已存手機・等待同步", sending: "上傳中", synced: "已寫入伺服器", failed: "同步失敗・會自動重試" };
+  const STATE_TXT = { saved: "已存手機・等待同步", sending: "上傳中", synced: CLOUD ? "已寫入雲端" : "已寫入伺服器", failed: "同步失敗・會自動重試" };
+  const authorized = () => !CLOUD || !!(claim && claim.cpId === cp().id);
 
   /* ---------- 合併檢視：伺服器（戰情資料）＋本機尚未同步 ---------- */
   function merged(cpId) {
@@ -62,9 +66,15 @@
   const counts = () => { const c = { saved: 0, sending: 0, synced: 0, failed: 0 }; local.forEach(e => c[e.syncState] = (c[e.syncState] || 0) + 1); return c; };
   const unsynced = () => [...local.values()].filter(e => e.syncState !== "synced");
 
-  /* ---------- 上傳（Prototype：寫入同一瀏覽器的戰情資料） ---------- */
+  /* ---------- 上傳 ---------- */
   const api = {
     async send(ev) {
+      if (CLOUD) {
+        if (!online()) throw new Error("離線");
+        if (S.simFail) throw new Error("模擬伺服器錯誤 503");
+        if (!claim || claim.cpId !== ev.checkpointId) throw new Error("這支手機尚未取得此站授權");
+        return RC.cloud.sendEvent(ev);                    // 寫入 Firestore；安全規則會再檢查一次觀測站
+      }
       await new Promise(r => setTimeout(r, 250));        // 模擬網路延遲
       if (!online()) throw new Error("離線");
       if (S.simFail) throw new Error("模擬伺服器錯誤 503");
@@ -81,7 +91,10 @@
     for (const ev of q) {
       const sent = Object.assign({}, ev, { syncState: "sending" }); await persist(sent); render();
       try { await api.send(ev); await persist(Object.assign({}, ev, { syncState: "synced", syncedAt: Date.now(), lastError: null })); ok++; lastSyncErr = null; }
-      catch (err) { await persist(Object.assign({}, ev, { syncState: "failed", lastError: String(err.message || err) })); fail++; lastSyncErr = String(err.message || err); if (!online()) break; }
+      catch (err) {
+        const msg = err && err.code === "permission-denied" ? "雲端拒絕：沒有這一站的授權" : String(err.message || err);
+        await persist(Object.assign({}, ev, { syncState: "failed", lastError: msg })); fail++; lastSyncErr = msg; if (!online()) break;
+      }
     }
     syncing = false; lastSyncAt = Date.now();
     if (manual || fail) toast(fail ? `同步：成功 ${ok} 筆、失敗 ${fail} 筆（資料仍在手機）` : `已同步 ${ok} 筆`);
@@ -173,7 +186,8 @@
     $("#cpName").textContent = c.name;
     $("#whoName").textContent = `${S.name || c.reporter}・${c.km} 公里${c.enabled ? (c.paused ? "・暫停中" : "") : "・未啟用"}`;
     const n = $("#net"); n.className = "pill" + (on ? (un ? " pend" : "") : " off");
-    n.querySelector("span").textContent = !on ? `離線・${un} 筆待傳` : un ? `${syncing ? "上傳中" : "待同步"} ${un}` : "已同步";
+    n.querySelector("span").textContent = !on ? `離線・${un} 筆待傳` : (CLOUD && !authorized()) ? `未授權${un ? `・${un} 筆待傳` : ""}` : un ? `${syncing ? "上傳中" : "待同步"} ${un}` : CLOUD ? "雲端已同步" : "已同步";
+    if (CLOUD && on && !authorized()) n.className = "pill pend";
     const cmp = RC.comparable(st()).cur;
     $("#advLbl").textContent = cmp ? `最新已確認（第 ${cmp.leg} 棒 ${cmp.km}K）` : "最新已確認";
     const a = $("#adv"); a.className = "adv num " + RC.advClass(cmp && cmp.adv); a.textContent = cmp ? RC.advText(cmp.adv) : "尚無雙方資料";
@@ -194,7 +208,15 @@
         <span class="meta"><span>最近 ${last ? `第 ${last.legNumber} 棒 <span class="num">${RC.fmtClockMs(last.observedAt)}</span>` : "—"}</span><span class="num">進度 ${cnt.length}/${st().legs}</span></span>
         ${f ? `<span class="flash">${esc(f.msg)}<small class="num">${esc(f.sub)}</small></span>` : ""}</button>`;
     };
-    return `${sim ? `<div class="warn"><b>目前戰情是「情境模擬」資料。</b>要親自體驗按按鈕，請按下面的按鈕：清空模擬資料、以現在時間雙方開跑。<button type="button" class="btn pri block" id="goManual">開始手動體驗</button></div>` : ""}
+    const cl = RC.cloud || {};
+    const cloudCard = !CLOUD ? "" : cl.error ? `<div class="warn">雲端連線有問題：${esc(cl.error)}。照常按，資料會先存在手機。</div>`
+      : (cl.ready && cl.raceExists === false) ? `<div class="warn">領隊還沒在戰情中心建立雲端賽事，先不用回報。</div>`
+      : authorized() ? "" : !claimChecked ? `<div class="warn">雲端連線中，確認這支手機的授權…</div>` : `<div class="warn"><b>請輸入「${esc(c.name)}」的授權碼</b>（領隊提供，4 位數字）。授權前按的時間會先存在手機，授權後自動上傳。
+          <label class="field" style="margin:8px 0 6px">授權碼<input id="cCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="例如 4821"></label>
+          <label class="field" style="margin:0 0 8px">你的名字<input id="cName" maxlength="20" value="${esc(S.name)}" placeholder="例如 王小明"></label>
+          <button type="button" class="btn pri block" id="cGo" ${claimBusy ? "disabled" : ""}>${claimBusy ? "確認中…" : "確認授權"}</button>
+          ${claim && claim.cpId !== c.id ? `<p class="small" style="margin:6px 0 0">這支手機目前授權的是「${esc((RC.cpById(st(), claim.cpId) || {}).name || claim.cpId)}」。</p>` : ""}</div>`;
+    return `${cloudCard}${sim ? `<div class="warn"><b>目前戰情是「情境模擬」資料。</b>要親自體驗按按鈕，請按下面的按鈕：清空模擬資料、以現在時間雙方開跑。<button type="button" class="btn pri block" id="goManual">開始手動體驗</button></div>` : ""}
       ${off ? `<div class="warn">「${esc(c.name)}」目前${c.enabled ? "暫停回報" : "未啟用"}。請到「設定」換觀測站，或請領隊在戰情中心開啟。</div>` : ""}
       ${!online() ? `<div class="warn">📴 離線中：照常按就好，通過時間已存在手機，恢復連線會自動上傳。</div>` : ""}
       <div class="pads">${pad("ntu")}${pad("nccu")}</div>
@@ -212,7 +234,7 @@
     return `<h2>回報紀錄・${esc(c.name)}</h2>
       <div class="syncbar"><div><b class="num">${k.saved || 0}</b>存手機待傳</div><div><b class="num">${k.sending || 0}</b>上傳中</div><div><b class="num">${k.synced || 0}</b>已寫入</div><div><b class="num" style="color:${k.failed ? "var(--bad)" : "#fff"}">${k.failed || 0}</b>失敗</div></div>
       <button type="button" class="btn pri block" id="resync" style="margin-bottom:6px">⟳ 立即重新同步</button>
-      <p class="small mut" style="margin:0 2px 12px">${online() ? "連線中" : "離線"}・上次同步 ${lastSyncAt ? RC.fmtClock(lastSyncAt) : "—"}${lastSyncErr ? `・最近錯誤：${esc(lastSyncErr)}` : ""}。「已寫入伺服器」在 Prototype 指寫入這台裝置的戰情資料（同一瀏覽器），不是多人同步。</p>
+      <p class="small mut" style="margin:0 2px 12px">${online() ? "連線中" : "離線"}・上次同步 ${lastSyncAt ? RC.fmtClock(lastSyncAt) : "—"}${lastSyncErr ? `・最近錯誤：${esc(lastSyncErr)}` : ""}。${CLOUD ? "雲端模式：「已寫入雲端」表示戰情中心與其他手機都看得到。" : "「已寫入伺服器」在本機模式指寫入這台裝置的戰情資料（同一瀏覽器），不是多人同步。"}</p>
       ${list.map(e => {
         const st8 = e.syncState || "other";
         const badge = st8 === "other" ? `<span class="b other">${e.source === "sim" ? "模擬資料" : "其他裝置／頁面回報"}</span>` : `<span class="b ${st8}">${STATE_TXT[st8]}</span>`;
@@ -237,8 +259,8 @@
         <div class="kv"><span>完賽預估（基準）</span><b class="num">${pj.base ? RC.fmtSigned(pj.base.adv) + " 秒" : "資料不足"}</b></div>
       </div>
       <div class="info"><h3>AI 戰報（模擬）</h3><div class="ai">${esc(RC.report_line(s))}</div></div>
-      <a class="btn pri block" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="../index.html" target="_blank" rel="noopener">開啟完整戰情中心 ↗</a>
-      <p class="small mut">戰情與這個 APP 共用同一份賽事資料；Prototype 只在同一個瀏覽器內同步。</p>`;
+      <a class="btn pri block" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="../index.html${CLOUD ? "?src=cloud" : ""}" target="_blank" rel="noopener">開啟完整戰情中心 ↗</a>
+      <p class="small mut">${CLOUD ? "雲端模式：戰情中心、教練與各站標兵看到的是同一份即時資料。" : "本機模式：戰情與這個 APP 只在同一個瀏覽器內同步。"}</p>`;
   }
 
   function vSet() {
@@ -249,9 +271,9 @@
       <div class="info">
         <label class="field">標兵姓名或代號<input id="sName" value="${esc(S.name)}" placeholder="${esc(cp().reporter)}" maxlength="20"></label>
         <label class="field">負責的觀測站<select id="sCp">${RC.cpsSorted(s).map(c => `<option value="${c.id}" ${c.id === S.cpId ? "selected" : ""}>${esc(c.name)}（${c.km}K）${c.enabled ? "" : "・未啟用"}</option>`).join("")}</select></label>
-        <label class="field">這一站的實際位置（公里）<input id="sKm" type="number" inputmode="decimal" step="0.01" min="0.1" max="${s.legKm}" value="${cp().km}" ${cp().core ? "disabled" : ""}></label>
-        <p class="small mut" style="margin:-6px 0 12px">${cp().core ? `交棒區固定在每棒終點 ${s.legKm}K。` : "到賽道現場確認站點後填入，例如 2.15。改了以後戰情的分段距離與配速都會用新的公里數計算。"}</p>
-        <p class="small mut" style="margin:-4px 0 0">目前配置：${esc(RC.STAFF_MODES[s.staffMode] ? RC.STAFF_MODES[s.staffMode].name : "自訂")}。專屬網址：<span class="num" style="word-break:break-all">${esc(base)}?cp=${esc(S.cpId)}</span></p>
+        <label class="field">這一站的實際位置（公里）<input id="sKm" type="number" inputmode="decimal" step="0.01" min="0.1" max="${s.legKm}" value="${cp().km}" ${cp().core || CLOUD ? "disabled" : ""}></label>
+        <p class="small mut" style="margin:-6px 0 12px">${cp().core ? `交棒區固定在每棒終點 ${s.legKm}K。` : CLOUD ? "雲端模式：站點公里數由領隊在教練頁設定，所有人同步。到現場量好後請回報領隊。" : "到賽道現場確認站點後填入，例如 2.15。改了以後戰情的分段距離與配速都會用新的公里數計算。"}</p>
+        <p class="small mut" style="margin:-4px 0 0">資料來源：${CLOUD ? `<b>雲端即時同步</b>${claim ? `・已授權「${esc((RC.cpById(s, claim.cpId) || {}).name || claim.cpId)}」` : "・尚未授權"}` : "本機模擬"}。目前配置：${esc(RC.STAFF_MODES[s.staffMode] ? RC.STAFF_MODES[s.staffMode].name : "自訂")}。專屬網址：<span class="num" style="word-break:break-all">${esc(base)}?cp=${esc(S.cpId)}${CLOUD ? "&amp;src=cloud" : ""}</span></p>
       </div>
       <div class="info">
         <label class="sw"><span>保持螢幕開啟<small>${"wakeLock" in navigator ? (wakeLock ? "已啟用" : "開啟後回到 APP 時自動生效") : "這支手機不支援，請把自動鎖定調長"}</small></span><input type="checkbox" id="sWake" ${S.wake ? "checked" : ""} ${"wakeLock" in navigator ? "" : "disabled"}></label>
@@ -277,14 +299,16 @@
         <p class="small" style="margin:8px 0 2px"><b>Android（Chrome）</b></p><ol class="steps small"><li>用 Chrome 開這個網址</li><li>點右上「⋮」→「加到主畫面」或「安裝應用程式」</li><li>之後從主畫面的「全國E標兵」開啟</li></ol>
         ${ios && !standalone ? `<p class="small" style="color:var(--yel)">你正在用 iPhone，請依上面 iPhone 步驟安裝。</p>` : ""}
       </div>
-      <div class="info small mut">版本 ${VERSION}・資料存在：${idbOK ? "IndexedDB" : "localStorage（備援）"}<br>Prototype 沒有登入驗證；正式版每位標兵需登入或使用一次性授權碼，伺服器依身分決定能寫入哪個觀測站，不只看網址。</div>`;
+      <div class="info small mut">版本 ${VERSION}・資料存在：${idbOK ? "IndexedDB" : "localStorage（備援）"}<br>${CLOUD ? "雲端模式：這支手機用匿名帳號加上該站授權碼取得寫入權限，伺服器的安全規則只允許寫入被授權的觀測站。" : "本機模式沒有登入驗證；雲端模式（網址加 ?src=cloud）需要該站授權碼，伺服器依授權決定能寫入哪個觀測站。"}</div>`;
   }
 
   function render() {
     header();
     const m = $("#main"), y = m.scrollTop;
+    const keep = ["#cCode", "#cName"].map(id => { const el = $(id); return el ? [id, el.value, document.activeElement === el] : null; }).filter(Boolean);   // 雲端資料更新時不要清掉正在輸入的授權碼
     m.innerHTML = S.tab === "log" ? vLog() : S.tab === "live" ? vLive() : S.tab === "set" ? vSet() : vTimer();
     if (S.tab !== "timer") m.scrollTop = y;
+    keep.forEach(([id, v, f]) => { const el = $(id); if (el) { el.value = v; if (f) el.focus(); } });
     bind();
   }
   function bind() {
@@ -299,7 +323,8 @@
     ["#resync", "#resync2"].forEach(id => $(id) && $(id).addEventListener("click", () => sync(true)));
     const on = (id, ev, fn) => $(id) && $(id).addEventListener(ev, fn);
     on("#sName", "change", e => { S.name = e.target.value.trim(); saveSettings(); render(); });
-    on("#sCp", "change", e => { S.cpId = e.target.value; saveSettings(); history.replaceState(null, "", "?cp=" + S.cpId); toast("已切換觀測站"); render(); });
+    on("#sCp", "change", e => { S.cpId = e.target.value; saveSettings(); history.replaceState(null, "", "?cp=" + S.cpId + (CLOUD ? "&src=cloud" : "")); toast(CLOUD && !authorized() ? "已切換觀測站，請輸入這一站的授權碼" : "已切換觀測站"); render(); });
+    on("#cGo", "click", () => doClaim($("#cCode").value, $("#cName").value));
     on("#sKm", "change", e => {
       const s = st(), err = RC.setCpKm(s, cp().id, e.target.value);
       if (err) { e.target.value = cp().km; return toast(err); }
@@ -321,6 +346,24 @@
     on("#install", "click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; render(); });
   }
 
+  /* ---------- 雲端授權 ---------- */
+  async function doClaim(code, name) {
+    code = String(code || "").trim(); name = String(name || "").trim().slice(0, 20);
+    if (!/^\d{4,8}$/.test(code)) return toast("請輸入領隊給的數字授權碼");
+    if (!online()) return toast("目前離線，連上網路後再輸入授權碼");
+    claimBusy = true; render();
+    try {
+      await RC.cloud.claim(cp().id, code, name || S.name);
+      if (name) { S.name = name; saveSettings(); }
+      claim = { cpId: cp().id, name: name || S.name }; S.claim = claim; saveSettings();
+      toast(`✓ 已取得「${cp().name}」授權`); sync();
+    } catch (e) {
+      toast(e && e.code === "permission-denied" ? "授權碼不對，請向領隊確認是哪一站的碼" : "授權失敗：" + (e.code || e.message || e));
+    }
+    claimBusy = false; render();
+  }
+  const waitCloud = ms => new Promise(res => { const t0 = Date.now(), t = setInterval(() => { if ((RC.cloud && RC.cloud.ready) || Date.now() - t0 > ms) { clearInterval(t); res(); } }, 100); });
+
   /* ---------- 啟動 ---------- */
   async function boot() {
     try { await DB.open(); } catch (e) { idbOK = false; }
@@ -331,6 +374,7 @@
       evs.forEach(e => local.set(e.eventId, e.syncState === "sending" ? Object.assign(e, { syncState: "saved" }) : e));   // 上次中斷的上傳改回待傳
     } catch (e) {}
     const q = new URLSearchParams(location.search);
+    if (CLOUD) { render(); await waitCloud(6000); }   // 先拿到雲端的觀測站清單，自訂站點的網址才認得
     if (q.get("cp") && RC.cpById(st(), q.get("cp"))) S.cpId = q.get("cp");
     if (q.get("name")) S.name = q.get("name").slice(0, 20);
     if (!RC.cpById(st(), S.cpId)) S.cpId = RC.coreCp(st()).id;
@@ -345,8 +389,21 @@
     setInterval(() => { const c = $("#clk"); if (c) c.textContent = RC.fmtClockMs(Date.now()); }, 200);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
-    render(); applyWake(); sync();
-    window.__scout = { S, local, sync, merged, nextLeg };   // 測試用
+    render(); applyWake();
+    if (CLOUD) {
+      let c = null; try { c = await RC.cloud.myClaim(); } catch (e) {}
+      claim = c ? { cpId: c.cpId, name: c.name } : (!navigator.onLine ? S.claim || null : null);   // 離線開啟時沿用上次的授權
+      S.claim = claim; saveSettings();
+      claimChecked = true;
+      const code = q.get("code");
+      if (code) {   // 授權碼用完就從網址拿掉，避免截圖或轉傳外流
+        q.delete("code"); history.replaceState(null, "", "?" + q.toString());
+        if (!authorized()) await doClaim(code, S.name);
+      }
+      render();
+    }
+    sync();
+    window.__scout = { S, local, sync, merged, nextLeg, get claim() { return claim; } };   // 測試用
   }
   boot();
 })();

@@ -170,6 +170,7 @@ table.t input.txt{width:120px;text-align:left;font-family:var(--f-body)}
 .kpis small{display:block;font-size:11.5px;color:var(--muted)}
 .kpis b{font-family:var(--f-num);font-size:20px}
 @media (max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.sec,#cloudBox{scroll-margin-top:110px}
 .subnav{display:flex;gap:6px;overflow-x:auto;padding:6px 0;position:sticky;top:52px;background:var(--bg);z-index:20;scrollbar-width:none}
 .subnav::-webkit-scrollbar{display:none}
 .subnav a{flex:none;font-size:13px;font-weight:700;text-decoration:none;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 11px}

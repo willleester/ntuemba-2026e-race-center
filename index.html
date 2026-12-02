@@ -39,10 +39,12 @@
 
   <div class="foot">
     <p><b>Prototype｜模擬資料｜非正式賽事成績。</b>差距只用「同一棒、同一觀測點」雙方的累計時間計算；一隊還沒通過時，保留上一個已確認的差距。概估距離是用假設配速換算的估算值。</p>
-    <p>目前資料只存在這個瀏覽器（同一台裝置的不同分頁會自動同步），不同手機之間還沒有連線；正式版會改用雲端資料庫即時同步。</p>
+    <p id="srcFoot">目前資料只存在這個瀏覽器（同一台裝置的不同分頁會自動同步），不同手機之間還沒有連線；切換到雲端同步後，各站標兵與所有戰情畫面會即時連動。</p>
   </div>
 </main>
 <script src="assets/core.js"></script>
+<script src="assets/cloud.js"></script>
+<script>if (RC.isCloud) document.getElementById("srcFoot").textContent = "雲端同步模式：資料來自 Firebase 雲端資料庫，各站標兵回報後這個畫面會自動更新，不用重新整理。";</script>
 <script src="assets/ui.js"></script>
 <script>
 (function () {

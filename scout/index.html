@@ -11,7 +11,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="全國E標兵">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" id="mf">
+<script>/* 雲端模式安裝到主畫面時，從主畫面打開也要是雲端模式（iPhone 主畫面 APP 不共用 Safari 的儲存） */
+try { var q = new URLSearchParams(location.search).get("src"); if (q === "cloud" || (!q && localStorage.getItem("rc2026e.source") === "cloud")) document.getElementById("mf").href = "manifest-cloud.webmanifest"; } catch (e) {}</script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/favicon-64.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -38,6 +40,7 @@
 </nav>
 <dialog id="dlg"></dialog>
 <script src="../assets/core.js"></script>
+<script src="../assets/cloud.js"></script>
 <script src="scout.js"></script>
 </body>
 </html>

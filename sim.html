@@ -66,10 +66,17 @@
   <div class="foot"><p><b>Prototype｜模擬資料｜非正式賽事成績。</b>情境的每棒秒差為示範用設定，不代表任何選手或隊伍的真實實力。</p></div>
 </main>
 <script src="assets/core.js"></script>
+<script src="assets/cloud.js"></script>
 <script src="assets/ui.js"></script>
 <script>
 (function () {
   UI.header("sim");
+  if (RC.isCloud) {   // 雲端模式是真實（測試）回報，不能被模擬資料覆蓋
+    document.querySelector("main").innerHTML = `<section class="sec"><div class="card"><h2 style="margin:0 0 8px">目前是雲端同步模式</h2>
+      <p style="margin:0 0 10px">雲端模式的資料來自各站標兵實際回報，情境模擬會覆蓋這些資料，所以在雲端模式下不提供。要玩情境模擬，請先切回本機模擬（只影響這台裝置，不會動到雲端資料）。</p>
+      <div class="ctrl"><a class="btn pri" href="?src=local">切回本機模擬</a><a class="btn" href="index.html">回即時戰情</a></div></div></section>`;
+    return;
+  }
   const $ = s => document.querySelector(s), esc = UI.esc;
   let timer = null;
   const STAFF_NOTE = st => {   // 公里數依觀測站設定，不寫死

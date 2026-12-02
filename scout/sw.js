@@ -1,11 +1,13 @@
 /* 全國E標兵 Service Worker：APP 外殼離線可用。
    回報資料不經過這裡（存在 IndexedDB），所以就算快取更新失敗也不會掉資料。 */
-const VERSION = "scout-v1";
+const VERSION = "scout-v2";
 const SHELL = [
-  "./", "./index.html", "./scout.js", "./scout.css", "./manifest.webmanifest",
+  "./", "./index.html", "./scout.js", "./scout.css", "./manifest.webmanifest", "./manifest-cloud.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-64.png",
-  "../assets/core.js"
+  "../assets/core.js", "../assets/cloud.js"
 ];
+// Firebase 的 SDK（gstatic）快取起來讓離線也能開；登入與資料庫連線（googleapis 等）一律直接走網路，不經過快取
+const PASS = /googleapis\.com|firebaseapp\.com|identitytoolkit|securetoken|firebaseinstallations|google\.com\/recaptcha/;
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -15,7 +17,7 @@ self.addEventListener("activate", e => {
 // 有網路先拿新版（並更新快取）；斷線或網路卡住超過 3 秒就用快取，現場訊號差也能馬上打開
 self.addEventListener("fetch", e => {
   const req = e.request;
-  if (req.method !== "GET") return;
+  if (req.method !== "GET" || PASS.test(req.url)) return;
   const fromCache = () => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === "navigate" ? caches.match("./index.html") : null));
   const net = fetch(req).then(res => {
     if (res && (res.ok || res.type === "opaque")) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }

@@ -4,7 +4,15 @@
 (function () {
   "use strict";
   const RC = (window.RC = {});
-  const KEY = "rc2026e.state.v1";
+  // 資料來源：local＝本機模擬（Prototype）；cloud＝雲端 Firestore 即時同步。網址 ?src=cloud / ?src=local 切換並記住
+  const SRC_KEY = "rc2026e.source";
+  RC.source = (function () {
+    const q = new URLSearchParams(location.search).get("src");
+    if (q === "cloud" || q === "local") { try { localStorage.setItem(SRC_KEY, q); } catch (e) {} return q; }
+    try { return localStorage.getItem(SRC_KEY) || "local"; } catch (e) { return "local"; }
+  })();
+  RC.isCloud = RC.source === "cloud";
+  const KEY = RC.isCloud ? "rc2026e.cloudcache.v1" : "rc2026e.state.v1";   // 雲端模式只存快取，不和本機模擬混在一起
   const CHANNEL = "rc2026e";
   const TEAMS = ["ntu", "nccu"];
   RC.TEAMS = TEAMS;
@@ -61,12 +69,25 @@
   const bc = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL) : null;
   RC.load = function () {
     try { const raw = localStorage.getItem(KEY); if (raw) state = Object.assign(defaultState(), JSON.parse(raw)); } catch (e) { /* 私密模式等讀不到時用預設 */ }
-    if (!state) { state = defaultState(); RC.simSetScenario("seesaw", true); RC.simJumpDefault(true); }
+    if (!state) {
+      state = defaultState();
+      if (RC.isCloud) { state.mode = "manual"; state.events = []; }   // 等雲端資料載入
+      else { RC.simSetScenario("seesaw", true); RC.simJumpDefault(true); }
+    }
+    if (RC.isCloud) state.mode = "manual";
     return state;
   };
+  // 雲端快照進來時整份替換（cloud.js 呼叫）；只寫快取、通知畫面，不回寫雲端
+  RC.replaceState = function (next) {
+    state = Object.assign(defaultState(), next, { mode: RC.isCloud ? "manual" : next.mode });
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    listeners.forEach(fn => fn(state));
+  };
+  RC.defaultState = defaultState;
   RC.get = () => state || RC.load();
   RC.save = function (silent) {
     state.updatedAt = Date.now();
+    if (RC.isCloud && RC.onLocalSave) { RC.onLocalSave(state); return; }   // 雲端模式：由 cloud.js 決定寫回雲端或還原
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 存不了時仍可在本頁操作 */ }
     if (bc) bc.postMessage({ type: "update", at: state.updatedAt });
     if (!silent) listeners.forEach(fn => fn(state));

@@ -61,6 +61,7 @@
 
   <section class="sec" id="cfg">
     <div class="sec-h"><span class="en">SETTINGS</span><h2>賽事及觀測站設定</h2></div>
+    <div class="card" id="cloudBox" style="margin-bottom:10px"></div>
     <div class="card">
       <div class="small muted" style="margin-bottom:6px">標兵人數快速配置</div>
       <div class="seg3" id="staff"></div>
@@ -68,7 +69,7 @@
     <div class="card scroll" style="margin-top:10px">
       <table class="t cpt" id="cpTbl"></table>
       <div class="ctrl" style="margin-top:10px"><button class="btn" id="addCp">＋ 新增觀測站</button></div>
-      <p class="small muted" style="margin:8px 0 0">「公里」請在現場勘查、確認標兵實際站的位置後填入（可到小數點後兩位，例如 2.15）；名稱若是預設的「○K 觀測站」會自動跟著改，交棒區固定在每棒終點。「啟用棒次」可設定中途加入或撤離（例如第 4 棒才到位）；未啟用期間不算漏報。有資料的觀測站不能刪除，只能停用，歷史資料會保留。每個觀測站的專屬網址傳給該位標兵，開啟後加入主畫面即可。Prototype 沒有身分驗證，正式版需登入授權。</p>
+      <p class="small muted" style="margin:8px 0 0">「公里」請在現場勘查、確認標兵實際站的位置後填入（可到小數點後兩位，例如 2.15）；名稱若是預設的「○K 觀測站」會自動跟著改，交棒區固定在每棒終點。「啟用棒次」可設定中途加入或撤離（例如第 4 棒才到位）；未啟用期間不算漏報。有資料的觀測站不能刪除，只能停用，歷史資料會保留。每個觀測站的專屬網址傳給該位標兵，開啟後加入主畫面即可。本機模式沒有身分驗證；雲端模式請用上方「各站授權碼」的網址，標兵只能寫入自己那一站。</p>
     </div>
     <div class="card" style="margin-top:10px">
       <div class="two">
@@ -81,6 +82,7 @@
   <div class="foot"><p><b>Prototype｜模擬資料｜非正式賽事成績。</b>推估只用已回報資料與賽前預估計算，僅供參考；最終戰術由領隊與教練決定，請選手量力而為。</p></div>
 </main>
 <script src="assets/core.js"></script>
+<script src="assets/cloud.js"></script>
 <script src="assets/ui.js"></script>
 <script>
 (function () {
@@ -160,7 +162,7 @@
     $("#staff").innerHTML = [1, 2, 3].map(n => `<button type="button" data-n="${n}" class="${st.staffMode === n ? "on" : ""}">${n} 位標兵<small>${RC.STAFF_MODES[n].cps.map(id => RC.cpById(st, id)?.km + "K").join("＋")}</small></button>`).join("");
     document.querySelectorAll("#staff button").forEach(b => b.onclick = () => { const s = RC.get(); RC.setStaffMode(s, +b.dataset.n); if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast(RC.STAFF_MODES[+b.dataset.n].name); });
     if (!editing()) {
-      const base = new URL("scout/", location.href).href;
+      const base = new URL("scout/", location.href).href, sfx = RC.isCloud ? "&src=cloud" : "";
       $("#cpTbl").innerHTML = `<thead><tr><th>觀測站</th><th>公里</th><th>標兵</th><th>啟用</th><th>暫停</th><th>核心</th><th>啟用棒次</th><th>專屬網址</th><th></th></tr></thead><tbody>` +
         RC.cpsSorted(st).map(cp => `<tr data-id="${cp.id}">
           <td><input class="txt" data-k="name" value="${esc(cp.name)}"></td>
@@ -170,7 +172,7 @@
           <td><input type="checkbox" data-k="paused" ${cp.paused ? "checked" : ""}></td>
           <td><input type="radio" name="core" data-k="core" ${cp.core ? "checked" : ""}></td>
           <td style="white-space:nowrap"><input data-k="activeFrom" value="${cp.activeFrom || 1}" style="width:40px" inputmode="numeric">–<input data-k="activeTo" value="${cp.activeTo ?? ""}" placeholder="10" style="width:40px" inputmode="numeric"></td>
-          <td><span class="url">${esc(base)}?cp=${cp.id}</span> <button class="btn" data-copy="${esc(base)}?cp=${cp.id}" style="padding:2px 8px;font-size:12px">複製</button></td>
+          <td><span class="url">${esc(base)}?cp=${cp.id}${sfx}</span> <button class="btn" data-copy="${esc(base)}?cp=${cp.id}${sfx}" style="padding:2px 8px;font-size:12px">複製</button></td>
           <td>${RC.hasData(st, cp.id) ? "" : `<button class="btn" data-del="${cp.id}" style="padding:2px 8px;font-size:12px">刪除</button>`}</td></tr>`).join("") + `</tbody>`;
       document.querySelectorAll("#cpTbl input").forEach(i => i.addEventListener("change", () => {
         const s = RC.get(), cp = RC.cpById(s, i.closest("tr").dataset.id), k = i.dataset.k;
@@ -201,11 +203,65 @@
   $("#rng").onchange = e => { const s = RC.get(); s.estimates.nccuRange = +e.target.value; RC.save(); };
   $("#rng").oninput = e => { $("#oRng").textContent = e.target.value; };
 
+  /* ---------- 雲端同步（領隊） ---------- */
+  let codes = null, scouts = null, busy = false;
+  const scoutBase = new URL("scout/", location.href).href;
+  const act = async (label, fn) => { if (busy) return; busy = true; cloudPanel(); try { const r = await fn(); if (label) UI.toast(label); return r; } catch (e) { UI.toast("失敗：" + (e.code || e.message || e)); } finally { busy = false; cloudPanel(); } };
+  function cloudPanel() {
+    const box = $("#cloudBox");
+    if (!RC.isCloud) {
+      box.innerHTML = `<b>雲端即時同步</b><p class="small muted" style="margin:6px 0 8px">目前是<b>本機模擬</b>：資料只在這台裝置。要讓各站標兵手機與戰情中心即時同步，請切換到雲端模式（設定與回報會存在 Firebase，由領隊管理）。</p>
+        <a class="btn" href="?src=cloud">切換到雲端同步</a>`;
+      return;
+    }
+    const c = RC.cloud, st = RC.get();
+    const status = c.error ? `⚠ 連線有問題：${esc(c.error)}` : !c.ready ? "連線中…" : c.connected ? "● 已連線" : "離線（顯示最後收到的資料）";
+    let h = `<b>雲端即時同步</b> <span class="small muted">${status}</span>`;
+    if (!c.user || c.user.anonymous) {
+      h += `<p class="small muted" style="margin:6px 0 8px">所有人都能看戰情；只有領隊登入 Google 帳號後，才能修改賽事設定、產生標兵授權碼、清除回報。這裡的修改目前<b>不會</b>寫到雲端。</p>
+        <button class="btn" id="cIn" ${busy ? "disabled" : ""}>${busy ? "請在跳出的視窗完成登入…" : "領隊登入（Google）"}</button> <a class="btn" href="?src=local">切回本機模擬</a>
+        ${c.authError ? `<p class="small" style="margin:8px 0 0;color:#b91c1c">上次登入沒有成功：${esc(c.authError)}</p>` : ""}`;
+    } else if (!c.isAdmin) {
+      h += `<p class="small" style="margin:6px 0 8px">已登入 ${esc(c.user.email)}，但這個帳號不是領隊，只能查看。</p><button class="btn" id="cOut">登出</button>`;
+    } else {
+      h += `<p class="small" style="margin:6px 0 8px">✓ 領隊已登入（${esc(c.user.email)}）。這一頁的設定修改會即時寫到雲端，所有標兵與戰情畫面同步。</p>`;
+      if (c.raceExists === false) h += `<div class="small" style="margin:0 0 8px;color:var(--warn,#b45309)"><b>雲端還沒有賽事資料。</b>先按「建立雲端賽事」，會用下面目前的觀測站、預估與起跑時間建立。</div>`;
+      h += `<div class="ctrl" style="flex-wrap:wrap;gap:6px">
+          <button class="btn" id="cPush" ${busy ? "disabled" : ""}>${c.raceExists ? "用這頁設定覆蓋雲端" : "建立雲端賽事"}</button>
+          <button class="btn" id="cCodes" ${busy || !c.raceExists ? "disabled" : ""}>${codes ? "重新產生授權碼" : "顯示／產生各站授權碼"}</button>
+          <button class="btn" id="cScouts" ${busy ? "disabled" : ""}>標兵名單</button>
+          <button class="btn" id="cStart" ${busy || !c.raceExists ? "disabled" : ""}>起跑＝現在</button>
+          <button class="btn" id="cClear" ${busy || !c.raceExists ? "disabled" : ""}>清除全部回報（${st.events.length}）</button>
+          <button class="btn" id="cOut">登出</button></div>`;
+      if (codes) h += `<table class="t" style="margin-top:10px"><thead><tr><th>觀測站</th><th>授權碼</th><th>給標兵的網址（含授權碼，只傳給該站標兵）</th></tr></thead><tbody>${RC.cpsSorted(st).map(cp => {
+          const u = `${scoutBase}?cp=${cp.id}&src=cloud${codes[cp.id] ? "&code=" + codes[cp.id] : ""}`;
+          return `<tr><td>${esc(cp.name)}${cp.enabled ? "" : "（未啟用）"}</td><td class="n"><b>${codes[cp.id] || "—（請重新產生）"}</b></td><td><span class="url">${esc(u)}</span> <button class="btn" data-ccopy="${esc(u)}" style="padding:2px 8px;font-size:12px">複製</button></td></tr>`; }).join("")}</tbody></table>
+          <p class="small muted" style="margin:6px 0 0">標兵打開網址會自動用授權碼取得該站寫入權限，授權碼隨即從網址移除。重新產生授權碼後，舊碼不能再申請授權（已授權的手機不受影響，要停用請到標兵名單撤銷）。</p>`;
+      if (scouts) h += `<table class="t" style="margin-top:10px"><thead><tr><th>標兵</th><th>觀測站</th><th>授權時間</th><th></th></tr></thead><tbody>${scouts.length ? scouts.map(s => `<tr><td>${esc(s.name || "（未填）")}</td><td>${esc((RC.cpById(st, s.cpId) || {}).name || s.cpId)}</td><td class="n">${RC.fmtClock(s.at)}</td><td><button class="btn" data-revoke="${esc(s.uid)}" style="padding:2px 8px;font-size:12px">撤銷</button></td></tr>`).join("") : `<tr><td colspan="4" class="muted">還沒有標兵取得授權</td></tr>`}</tbody></table>`;
+    }
+    box.innerHTML = h;
+    const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    on("#cIn", () => act("", () => RC.cloud.signInAdmin()));
+    on("#cOut", () => act("已登出", async () => { await RC.cloud.signOut(); codes = scouts = null; }));
+    on("#cPush", () => { if (c.raceExists && !confirm("用這一頁目前的設定（觀測站、預估、起跑時間）覆蓋雲端？回報資料不受影響。")) return; act("已寫入雲端", () => RC.cloud.pushConfig()); });
+    on("#cCodes", () => act("", async () => {
+      if (codes) { if (!confirm("重新產生所有觀測站的授權碼？舊碼會失效。")) return; codes = await RC.cloud.regenCodes(); UI.toast("已產生新授權碼"); return; }
+      codes = await RC.cloud.getCodes();
+      if (RC.get().checkpoints.some(cp => !codes[cp.id])) { codes = await RC.cloud.regenCodes(); UI.toast("已產生各站授權碼"); }
+    }));
+    on("#cScouts", () => act("", async () => { scouts = (await RC.cloud.listScouts()).sort((a, b) => a.at - b.at); }));
+    on("#cStart", () => { if (!confirm("把台大、政大起跑時間設成現在？")) return; act("已設定起跑時間", () => RC.cloud.setStart(Date.now())); });
+    on("#cClear", () => { if (!confirm(`清除雲端全部 ${RC.get().events.length} 筆回報？所有裝置都會看到清空，無法復原。`)) return; act("", async () => { const n = await RC.cloud.clearEvents(); UI.toast(`已清除 ${n} 筆`); }); });
+    document.querySelectorAll("[data-ccopy]").forEach(b => b.onclick = () => UI.copy(b.dataset.ccopy, "已複製，可以用 LINE 私訊給該站標兵"));
+    document.querySelectorAll("[data-revoke]").forEach(b => b.onclick = () => { if (!confirm("撤銷這位標兵的授權？這支手機之後不能再上傳。")) return; act("已撤銷", async () => { await RC.cloud.revokeScout(b.dataset.revoke); scouts = scouts.filter(s => s.uid !== b.dataset.revoke); }); });
+  }
+  if (RC.isCloud) RC.cloud.onStatus(() => cloudPanel());
+
   function render() {
     const st = RC.get();
     UI.refreshMode(); kpis(st); legTable(st); proj(st);
     $("#aiList").innerHTML = RC.analysis(st).map(x => `<li>${x}</li>`).join("");
-    monitor(st); cfg(st);
+    monitor(st); cfg(st); if (!busy) cloudPanel();
   }
   RC.onChange(render);
   render();

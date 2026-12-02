@@ -9,12 +9,17 @@
   const staffName = st => R.STAFF_MODES[st.staffMode] ? R.STAFF_MODES[st.staffMode].name : `自訂 ${st.checkpoints.filter(c => c.enabled).length} 個觀測站`;
   const modeText = st => st.mode === "sim" ? `情境模擬：${R.SCENARIOS[st.sim.scenario].name}・${staffName(st)}` : `手動標兵回報・${staffName(st)}`;
   UI.staffName = staffName;
+  const srcText = () => {
+    if (!R.isCloud) return "本機模式：資料只存在這台裝置的瀏覽器，不同裝置之間不同步";
+    const c = R.cloud || {};
+    return c.error ? `雲端同步：連線有問題（${c.error}）` : !c.ready ? "雲端同步：連線中…" : c.connected ? "雲端即時同步・已連線" : "雲端同步・離線（顯示最後收到的資料）";
+  };
   UI.header = function (active) {
     const st = R.get();
     const mode = modeText(st);
     const pages = [["index.html", "live", '<span class="live-dot"></span>即時戰情'], ["scout/", "report", "標兵 APP"], ["coach.html", "coach", "教練分析"], ["sim.html", "sim", "模擬操作"]];
     document.getElementById("hdr").innerHTML = `
-      <div class="proto"><div class="wrap"><b>PROTOTYPE</b><span>模擬資料｜非正式賽事成績</span><span id="modeTxt">${esc(mode)}</span><span>資料只存在這支手機／這台電腦的瀏覽器，不同裝置之間尚未同步</span></div></div>
+      <div class="proto"><div class="wrap"><b>PROTOTYPE</b><span>${R.isCloud ? "測試資料" : "模擬資料"}｜非正式賽事成績</span><span id="modeTxt">${esc(mode)}</span><span id="srcTxt">${esc(srcText())}</span><a href="?src=${R.isCloud ? "local" : "cloud"}" style="color:inherit">${R.isCloud ? "切回本機模擬" : "切換雲端同步"}</a></div></div>
       <header class="top"><div class="wrap">
         <a class="brand" href="index.html"><small>NTU EMBA・RACE CENTER</small><b>全國E馬 戰情中心</b></a>
         <nav class="nav">${pages.map(([h, k, t]) => `<a href="${h}" class="${k === active ? "on" : ""}">${t}</a>`).join("")}</nav>
@@ -23,6 +28,7 @@
   UI.refreshMode = function () {
     const st = R.get(), el = document.getElementById("modeTxt"); if (!el) return;
     el.textContent = modeText(st);
+    const s = document.getElementById("srcTxt"); if (s) s.textContent = srcText();
   };
   let toastT;
   UI.toast = function (msg) {
