@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>模擬操作｜2026 全國E馬 台大EMBA 戰情中心（Prototype）</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0A1C3F">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Anton&family=Oswald:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main class="wrap">
+  <section class="sec">
+    <div class="sec-h"><span class="en">STAFF</span><h2>標兵人數</h2><span class="note">切換後所有頁面即時改用新配置</span></div>
+    <div class="seg3" id="staff"></div>
+    <p class="small muted" id="staffNote" style="margin:6px 0 0"></p>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">SCENARIO</span><h2>比賽情境</h2><span class="note">全部為模擬資料</span></div>
+    <div class="scen" id="scen"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">CONTROL</span><h2>比賽時間軸</h2></div>
+    <div class="card">
+      <div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap">
+        <div><div class="small muted">模擬時間（台灣時間）</div><div class="clock" id="clk">—</div></div>
+        <div><div class="small muted">起跑後</div><div class="num" style="font-size:22px" id="el">—</div></div>
+        <div style="margin-left:auto"><div class="small muted">進度</div><div class="num" style="font-size:22px" id="pts">—</div></div>
+      </div>
+      <input type="range" id="slider" min="0" max="100" step="1" style="width:100%;margin:12px 0 8px" aria-label="比賽時間">
+      <div class="ctrl">
+        <button class="btn pri" id="play">▶ 播放</button>
+        <select class="btn" id="speed" aria-label="播放速度"><option value="10">10 倍速</option><option value="30">30 倍速</option><option value="60" selected>60 倍速</option><option value="180">180 倍速</option></select>
+        <button class="btn" id="nextPt">下一個觀測點</button>
+        <button class="btn" id="nextLeg">下一棒</button>
+        <select class="btn" id="jump" aria-label="跳到棒次"></select>
+        <button class="btn" id="def">回到預設畫面</button>
+        <button class="btn" id="reset">全部重置</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">LIVE PREVIEW</span><h2>戰情預覽</h2><span class="note"><a href="index.html">開啟完整戰情 →</a></span></div>
+    <div id="board"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">FEED</span><h2>最新回報（模擬標兵）</h2></div>
+    <div class="card" id="feed"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">HANDS-ON</span><h2>親自當標兵</h2></div>
+    <div class="card">
+      <p style="margin:0 0 8px">清空模擬資料，以「現在」作為雙方起跑時間，然後開啟「全國E標兵」APP 親自按按鈕。建議電腦開戰情、手機開標兵 APP（Prototype 只在同一個瀏覽器同步，所以要看即時連動請在同一台裝置開兩個分頁）。</p>
+      <div class="ctrl"><button class="btn pri" id="manual">開始手動體驗</button><a class="btn" href="scout/">開啟全國E標兵 APP</a></div>
+    </div>
+  </section>
+
+  <div class="foot"><p><b>Prototype｜模擬資料｜非正式賽事成績。</b>情境的每棒秒差為示範用設定，不代表任何選手或隊伍的真實實力。</p></div>
+</main>
+<script src="assets/core.js"></script>
+<script src="assets/ui.js"></script>
+<script>
+(function () {
+  UI.header("sim");
+  const $ = s => document.querySelector(s), esc = UI.esc;
+  let timer = null;
+  const STAFF_NOTE = {
+    1: "只有 4.2K 交棒區：知道每棒完成後的差距與棒次攻防，看不到棒次中段。",
+    2: "2.1K＋4.2K：可以看到每棒前後半段誰比較快，即時性提高。",
+    3: "2.1K＋3.5K＋4.2K：最完整，可以看到最後 0.7K 的衝刺攻防。"
+  };
+  function render() {
+    const st = RC.get();
+    UI.refreshMode();
+    $("#staff").innerHTML = [1, 2, 3].map(n => `<button type="button" data-n="${n}" class="${st.staffMode === n ? "on" : ""}">${n} 位標兵<small>${RC.STAFF_MODES[n].cps.map(id => RC.cpById(st, id)?.km + "K").join("＋")}</small></button>`).join("");
+    $("#staffNote").textContent = STAFF_NOTE[st.staffMode] || "";
+    $("#scen").innerHTML = Object.entries(RC.SCENARIOS).map(([k, s]) => `<button type="button" data-s="${k}" class="${st.mode === "sim" && st.sim.scenario === k ? "on" : ""}"><b>${s.name}</b><small>${s.desc}</small></button>`).join("");
+    const end = RC.simEnd(st), sl = $("#slider");
+    sl.max = Math.ceil(end); if (document.activeElement !== sl) sl.value = st.mode === "sim" ? Math.round(st.sim.clock) : 0;
+    sl.disabled = st.mode !== "sim";
+    $("#clk").textContent = st.mode === "sim" ? RC.fmtClock(st.teams.ntu.start + st.sim.clock * 1000) : "手動模式";
+    $("#el").textContent = st.mode === "sim" ? RC.fmtHMS(st.sim.clock) : "—";
+    const tl = RC.simTimeline(st), done = st.mode === "sim" ? tl.filter(x => x.sec <= st.sim.clock).length : st.events.filter(e => e.status === "ok").length;
+    $("#pts").textContent = `${done}/${tl.length} 筆`;
+    $("#jump").innerHTML = `<option value="">跳到第…棒</option>` + Array.from({ length: st.legs }, (_, i) => `<option value="${i + 1}">第 ${i + 1} 棒開始</option>`).join("");
+    $("#play").textContent = timer ? "⏸ 暫停" : "▶ 播放";
+    UI.board($("#board"));
+    const evs = st.events.filter(e => e.status !== "void" && e.observedAt).sort((a, b) => b.observedAt - a.observedAt).slice(0, 8);
+    $("#feed").innerHTML = evs.length ? `<table class="t"><thead><tr><th>隊伍</th><th>棒次</th><th>觀測站</th><th>通過時間</th><th>來源</th></tr></thead><tbody>${evs.map(e => `<tr><td><b style="color:var(--${e.teamId}-2)">${st.teams[e.teamId].name}</b></td><td class="n">${e.legNumber}</td><td>${esc(RC.cpById(st, e.checkpointId)?.name || e.checkpointId)}</td><td class="n">${RC.fmtClock(e.observedAt)}</td><td>${e.source === "sim" ? "模擬" : "標兵 APP"}</td></tr>`).join("")}</tbody></table>` : `<p class="muted" style="margin:0">還沒有回報。</p>`;
+    document.querySelectorAll("#staff button").forEach(b => b.onclick = () => {
+      const s = RC.get(); RC.setStaffMode(s, +b.dataset.n); if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast(`已切換：${RC.STAFF_MODES[+b.dataset.n].name}`);
+    });
+    document.querySelectorAll("#scen button").forEach(b => b.onclick = () => { stop(); RC.simSetScenario(b.dataset.s, true); RC.simJumpDefault(); UI.toast(`情境：${RC.SCENARIOS[b.dataset.s].name}`); });
+  }
+  function stop() { clearInterval(timer); timer = null; }
+  $("#play").onclick = () => {
+    if (timer) { stop(); return render(); }
+    const st = RC.get(); if (st.mode !== "sim") return UI.toast("目前是手動模式，請先選一個情境");
+    if (st.sim.clock >= RC.simEnd(st)) RC.simSetClock(0, true);
+    timer = setInterval(() => {
+      const s = RC.get(), sp = +$("#speed").value, next = s.sim.clock + sp * 0.5;
+      if (next >= RC.simEnd(s)) { RC.simSetClock(RC.simEnd(s) + 1); stop(); UI.toast("比賽結束"); render(); return; }
+      RC.simSetClock(next);
+    }, 500);
+    render();
+  };
+  $("#slider").oninput = e => { stop(); RC.simSetClock(+e.target.value); };
+  $("#nextPt").onclick = () => { stop(); if (RC.get().mode !== "sim") return UI.toast("請先選一個情境"); RC.simNextPoint(); };
+  $("#nextLeg").onclick = () => { stop(); if (RC.get().mode !== "sim") return UI.toast("請先選一個情境"); RC.simNextLeg(); };
+  $("#jump").onchange = e => { stop(); if (!e.target.value) return; if (RC.get().mode !== "sim") { RC.simSetScenario(RC.get().sim.scenario, true); } RC.simJumpLeg(+e.target.value); };
+  $("#def").onclick = () => { stop(); RC.simSetScenario("seesaw", true); RC.simJumpDefault(); UI.toast("已回到預設：雙方互有領先・第 5 棒"); };
+  $("#reset").onclick = () => { if (!confirm("全部重置？會清除所有回報（含手動）與設定，回到預設畫面。")) return; stop(); RC.resetAll(); UI.toast("已重置"); };
+  $("#manual").onclick = () => { if (!confirm("開始手動體驗？會清空模擬資料，並以現在時間作為雙方起跑時間。")) return; stop(); RC.startManual(Date.now()); UI.toast("已開始，請開啟全國E標兵 APP"); };
+  RC.onChange(render);
+  render();
+})();
+</script>
+</body>
+</html>

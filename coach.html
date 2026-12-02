@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>教練分析｜2026 全國E馬 台大EMBA 戰情中心（Prototype）</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0A1C3F">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Anton&family=Oswald:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .cpt td{vertical-align:middle}
+  .cpt input[type=checkbox]{width:20px;height:20px;accent-color:var(--flame)}
+  .url{font-family:var(--f-num);font-size:12px;word-break:break-all;color:var(--muted)}
+  .anom{margin:0;padding-left:18px} .anom li{margin:3px 0}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px} @media (max-width:760px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="hdr"></div>
+<main class="wrap">
+  <nav class="subnav" aria-label="本頁目錄"><a href="#sum">局勢</a><a href="#legs">棒次比較</a><a href="#proj">完賽推估</a><a href="#ai">AI 分析</a><a href="#mon">標兵監控</a><a href="#cfg">賽事及觀測站設定</a></nav>
+
+  <section class="sec" id="sum">
+    <div class="sec-h"><span class="en">SUMMARY</span><h2>目前局勢</h2></div>
+    <div class="kpis" id="kpis"></div>
+  </section>
+
+  <section class="sec" id="legs">
+    <div class="sec-h"><span class="en">LEG BY LEG</span><h2>棒次比較</h2><span class="note">預估可直接修改（分:秒），推估即時更新</span></div>
+    <div class="card scroll" id="legTbl"></div>
+  </section>
+
+  <section class="sec" id="proj">
+    <div class="sec-h"><span class="en">PROJECTION</span><h2>完賽推估</h2><span class="note">已完成用實際、未完成用預估</span></div>
+    <div class="two">
+      <div class="card" id="projBox"></div>
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:15px">假設試算（What-if）</h3>
+        <div class="range"><label for="wNtu">台大剩餘每棒比預估快／慢（秒）</label><output id="oNtu">0</output><input type="range" id="wNtu" min="-30" max="30" step="1" value="0" style="grid-column:1/3"></div>
+        <div class="range" style="margin-top:10px"><label for="wNccu">政大剩餘每棒比預估快／慢（秒）</label><output id="oNccu">0</output><input type="range" id="wNccu" min="-30" max="30" step="1" value="0" style="grid-column:1/3"></div>
+        <div class="range" style="margin-top:10px"><label for="rng">政大預估誤差範圍（樂觀／保守，秒/棒）</label><output id="oRng">10</output><input type="range" id="rng" min="0" max="60" step="5" style="grid-column:1/3"></div>
+        <p id="wOut" style="margin:10px 0 0;font-weight:700"></p>
+        <p class="small muted" style="margin:4px 0 0">正數＝比預估快。試算不會改動任何資料。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="ai">
+    <div class="sec-h"><span class="en">AI ANALYSIS</span><h2>AI 戰情分析（模擬）</h2><span class="note">規則＋範本產生，數字全部來自計算</span></div>
+    <div class="card"><ul class="list" id="aiList"></ul></div>
+  </section>
+
+  <section class="sec" id="mon">
+    <div class="sec-h"><span class="en">SCOUTS</span><h2>標兵監控</h2></div>
+    <div class="mon" id="monBox"></div>
+    <div class="card" style="margin-top:10px"><h3 style="margin:0 0 6px;font-size:15px">資料檢查</h3><ul class="anom" id="anom"></ul></div>
+  </section>
+
+  <section class="sec" id="cfg">
+    <div class="sec-h"><span class="en">SETTINGS</span><h2>賽事及觀測站設定</h2></div>
+    <div class="card">
+      <div class="small muted" style="margin-bottom:6px">標兵人數快速配置</div>
+      <div class="seg3" id="staff"></div>
+    </div>
+    <div class="card scroll" style="margin-top:10px">
+      <table class="t cpt" id="cpTbl"></table>
+      <div class="ctrl" style="margin-top:10px"><button class="btn" id="addCp">＋ 新增觀測站</button></div>
+      <p class="small muted" style="margin:8px 0 0">「啟用棒次」可設定中途加入或撤離（例如第 4 棒才到位）；未啟用期間不算漏報。有資料的觀測站不能刪除，只能停用，歷史資料會保留。每個觀測站的專屬網址傳給該位標兵，開啟後加入主畫面即可。Prototype 沒有身分驗證，正式版需登入授權。</p>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <div class="two">
+        <label class="field">雙方起跑時間（台灣時間）<input id="startT" placeholder="07:30:00"></label>
+        <label class="field">概估距離用的假設配速（分:秒／公里）<input id="pace" placeholder="4:30"></label>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot"><p><b>Prototype｜模擬資料｜非正式賽事成績。</b>推估只用已回報資料與賽前預估計算，僅供參考；最終戰術由領隊與教練決定，請選手量力而為。</p></div>
+</main>
+<script src="assets/core.js"></script>
+<script src="assets/ui.js"></script>
+<script>
+(function () {
+  UI.header("coach");
+  const $ = s => document.querySelector(s), esc = UI.esc;
+  const mmss = s => s > 0 ? RC.fmtMS(s) : "";
+  const parseMS = v => { const m = String(v).trim().match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const sg = v => v == null ? "—" : `<span class="${RC.advClass(v) === "up" ? "up-t" : RC.advClass(v) === "down" ? "down-t" : ""}">${RC.fmtSigned(v)}</span>`;
+  const editing = () => document.activeElement && document.activeElement.matches("input,select") && document.activeElement.closest("#legTbl,#cpTbl,#cfg");
+
+  function kpis(st) {
+    const c = RC.comparable(st), pj = RC.projection(st), s = RC.trendStats(st), L = RC.focusLeg(st);
+    const k = [
+      ["最新已確認", c.cur ? RC.advText(c.cur.adv) : "—", c.cur ? `第 ${c.cur.leg} 棒 ${c.cur.km}K` : ""],
+      ["目前棒次", `第 ${L} 棒`, RC.legStatus(st, L).t],
+      ["完賽推估（基準）", pj.base ? RC.fmtSigned(pj.base.adv) + " 秒" : "資料不足", pj.base ? `樂觀 ${RC.fmtSigned(pj.opt.adv)}／保守 ${RC.fmtSigned(pj.con.adv)}` : ""],
+      ["領先易主", s ? `${s.flips.length} 次` : "—", s && s.bestLeg ? `最大追回 第 ${s.bestLeg.L} 棒 ${RC.fmtSigned(s.bestLeg.c)}` : ""]
+    ];
+    $("#kpis").innerHTML = k.map(([a, b, c2]) => `<div><small>${a}</small><b>${b}</b><small>${c2}</small></div>`).join("");
+  }
+  function legTable(st) {
+    if (editing()) return;
+    let h = `<table class="t"><thead><tr><th>棒次</th><th>台大實際</th><th>台大預估</th><th>政大實際</th><th>政大預估</th><th>本棒±</th><th>累計±</th><th>狀態</th></tr></thead><tbody>`;
+    for (let L = 1; L <= st.legs; L++) {
+      const a = RC.legTime(st, "ntu", L), b = RC.legTime(st, "nccu", L);
+      h += `<tr><td>第 ${L} 棒<br><span class="small muted">${esc(st.teams.ntu.runners[L - 1] || "")}</span></td>
+        <td class="n">${a != null ? RC.fmtMS(a) : "—"}</td><td><input data-t="ntu" data-l="${L}" value="${mmss(st.estimates.ntu[L - 1])}" inputmode="numeric" aria-label="台大第${L}棒預估"></td>
+        <td class="n">${b != null ? RC.fmtMS(b) : "—"}</td><td><input data-t="nccu" data-l="${L}" value="${mmss(st.estimates.nccu[L - 1])}" inputmode="numeric" placeholder="未知" aria-label="政大第${L}棒預估"></td>
+        <td class="n">${sg(RC.legContrib(st, L))}</td><td class="n">${sg(RC.legAdv(st, L))}</td><td>${RC.legStatus(st, L).t}</td></tr>`;
+    }
+    $("#legTbl").innerHTML = h + `</tbody></table><p class="small muted" style="margin:8px 0 0">本棒±＝這一棒台大比政大快幾秒；累計±＝交棒時台大領先（正）或落後（負）秒數。政大預估清空代表未知，推估會標示資料不足。</p>`;
+    document.querySelectorAll("#legTbl input").forEach(i => i.addEventListener("change", () => {
+      const v = i.value.trim() === "" ? null : parseMS(i.value);
+      if (i.value.trim() !== "" && v == null) { UI.toast("請用 分:秒，例如 19:30"); return; }
+      const s = RC.get(); s.estimates[i.dataset.t][+i.dataset.l - 1] = v; RC.save(); UI.toast("已更新預估");
+    }));
+  }
+  function proj(st) {
+    const pj = RC.projection(st);
+    $("#projBox").innerHTML = pj.base ? `<table class="t"><thead><tr><th>情境</th><th>台大</th><th>政大</th><th>差距</th></tr></thead><tbody>
+      ${[["樂觀", pj.opt], ["基準", pj.base], ["保守", pj.con]].map(([n, p]) => `<tr><td>${n}</td><td class="n">${RC.fmtHMS(p.ntu)}</td><td class="n">${RC.fmtHMS(p.nccu)}</td><td class="n">${sg(p.adv)}</td></tr>`).join("")}</tbody></table>
+      <p class="small muted" style="margin:8px 0 0">已完成 台大 ${pj.done.ntu} 棒／政大 ${pj.done.nccu} 棒，剩 ${pj.remaining} 棒。樂觀＝台大比預估快 0.5%、政大慢 ${st.estimates.nccuRange} 秒/棒；保守相反。</p>`
+      : `<p style="margin:0"><b>資料不足</b>：剩餘棒次有預估成績空白，無法推估完賽差距。請在棒次比較表補上預估。</p>`;
+    $("#rng").value = st.estimates.nccuRange; $("#oRng").textContent = st.estimates.nccuRange;
+    whatIf();
+  }
+  function whatIf() {
+    const st = RC.get(), pj = RC.projection(st), a = +$("#wNtu").value, b = +$("#wNccu").value;
+    $("#oNtu").textContent = (a > 0 ? "快 " : a < 0 ? "慢 " : "") + Math.abs(a); $("#oNccu").textContent = (b > 0 ? "快 " : b < 0 ? "慢 " : "") + Math.abs(b);
+    if (!pj.base) { $("#wOut").textContent = "資料不足，無法試算。"; return; }
+    const restN = Array.from({ length: st.legs }, (_, i) => i + 1).filter(L => RC.legTime(st, "ntu", L) == null).length;
+    const restC = Array.from({ length: st.legs }, (_, i) => i + 1).filter(L => RC.legTime(st, "nccu", L) == null).length;
+    const adv = pj.base.adv + a * restN - b * restC;
+    $("#wOut").innerHTML = `試算完賽：${RC.advText(adv)}（基準 ${RC.fmtSigned(pj.base.adv)} 秒）`;
+  }
+  function monitor(st) {
+    const now = Date.now();
+    $("#monBox").innerHTML = RC.cpsSorted(st).map(cp => {
+      let exp = 0, got = 0, miss = 0;
+      for (let L = 1; L <= st.legs; L++) if (RC.cpActiveForLeg(cp, L)) for (const t of RC.TEAMS) {
+        const e = RC.cellEvent(st, t, L, cp.id); const reached = RC.finishCum(st, t, L) != null || e;
+        if (reached) { exp++; if (e && e.status !== "missed") got++; if (e && e.status === "missed") miss++; }
+      }
+      const last = st.events.filter(e => e.checkpointId === cp.id && e.status !== "void").sort((a, b) => b.reportedAt - a.reportedAt)[0];
+      const pend = st.events.filter(e => e.checkpointId === cp.id && e.status !== "void" && e.source !== "sim" && e.synced === false).length;
+      const ago = last ? Math.round((st.mode === "sim" ? (st.teams.ntu.start + st.sim.clock * 1000) : now) - last.reportedAt) / 1000 : null;
+      return `<div class="card" style="${cp.enabled ? "" : "opacity:.55"}"><b>${esc(cp.name)}</b> <span class="small muted">${esc(cp.reporter)}</span>
+        <div class="small" style="margin-top:4px">${cp.enabled ? (cp.paused ? "⏸ 暫停中" : "● 啟用中") : "未啟用"}${cp.core ? "・核心" : ""}</div>
+        <div class="small" style="margin-top:4px">已回報 ${got}${exp ? ` / 應回報 ${exp}` : ""}${miss ? `・漏記 ${miss}` : ""}</div>
+        <div class="meter"><i style="width:${exp ? Math.round(got / exp * 100) : 0}%"></i></div>
+        <div class="small muted" style="margin-top:4px">最後回報：${last ? `${last.source === "scout" && last.reporterId ? esc(last.reporterId) + "・" : ""}${st.teams[last.teamId].name} 第 ${last.legNumber} 棒・${ago != null && ago >= 0 ? RC.fmtMS(ago) + " 前" : RC.fmtClock(last.reportedAt)}` : "—"}${pend ? `・${pend} 筆未同步` : ""}</div></div>`;
+    }).join("");
+    const an = RC.anomalies(st);
+    $("#anom").innerHTML = an.length ? an.map(a => `<li><b>${st.teams[a.t].name} 第 ${a.L} 棒 ${esc(a.cp.name)}</b>：${esc(a.msg)}</li>`).join("") : `<li class="muted">沒有發現異常（重複、時間倒退、配速不合理、漏記）。</li>`;
+  }
+  function cfg(st) {
+    $("#staff").innerHTML = [1, 2, 3].map(n => `<button type="button" data-n="${n}" class="${st.staffMode === n ? "on" : ""}">${n} 位標兵<small>${RC.STAFF_MODES[n].cps.map(id => RC.cpById(st, id)?.km + "K").join("＋")}</small></button>`).join("");
+    document.querySelectorAll("#staff button").forEach(b => b.onclick = () => { const s = RC.get(); RC.setStaffMode(s, +b.dataset.n); if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast(RC.STAFF_MODES[+b.dataset.n].name); });
+    if (!editing()) {
+      const base = new URL("scout/", location.href).href;
+      $("#cpTbl").innerHTML = `<thead><tr><th>觀測站</th><th>公里</th><th>標兵</th><th>啟用</th><th>暫停</th><th>核心</th><th>啟用棒次</th><th>專屬網址</th><th></th></tr></thead><tbody>` +
+        RC.cpsSorted(st).map(cp => `<tr data-id="${cp.id}">
+          <td><input class="txt" data-k="name" value="${esc(cp.name)}"></td>
+          <td><input data-k="km" value="${cp.km}" inputmode="decimal" style="width:56px"></td>
+          <td><input class="txt" data-k="reporter" value="${esc(cp.reporter)}" style="width:90px"></td>
+          <td><input type="checkbox" data-k="enabled" ${cp.enabled ? "checked" : ""}></td>
+          <td><input type="checkbox" data-k="paused" ${cp.paused ? "checked" : ""}></td>
+          <td><input type="radio" name="core" data-k="core" ${cp.core ? "checked" : ""}></td>
+          <td style="white-space:nowrap"><input data-k="activeFrom" value="${cp.activeFrom || 1}" style="width:40px" inputmode="numeric">–<input data-k="activeTo" value="${cp.activeTo ?? ""}" placeholder="10" style="width:40px" inputmode="numeric"></td>
+          <td><span class="url">${esc(base)}?cp=${cp.id}</span> <button class="btn" data-copy="${esc(base)}?cp=${cp.id}" style="padding:2px 8px;font-size:12px">複製</button></td>
+          <td>${RC.hasData(st, cp.id) ? "" : `<button class="btn" data-del="${cp.id}" style="padding:2px 8px;font-size:12px">刪除</button>`}</td></tr>`).join("") + `</tbody>`;
+      document.querySelectorAll("#cpTbl input").forEach(i => i.addEventListener("change", () => {
+        const s = RC.get(), cp = RC.cpById(s, i.closest("tr").dataset.id), k = i.dataset.k;
+        if (k === "enabled" || k === "paused") cp[k] = i.checked;
+        else if (k === "core") { s.checkpoints.forEach(c => c.core = false); cp.core = true; cp.enabled = true; }
+        else if (k === "km") { const v = +i.value; if (!(v > 0 && v <= s.legKm)) return UI.toast(`公里數要在 0–${s.legKm} 之間`); cp.km = v; }
+        else if (k === "activeFrom") cp.activeFrom = Math.min(s.legs, Math.max(1, +i.value || 1));
+        else if (k === "activeTo") cp.activeTo = i.value.trim() === "" ? null : Math.min(s.legs, Math.max(1, +i.value));
+        else cp[k] = i.value.trim().slice(0, 20) || cp[k];
+        s.staffMode = 0; if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast("已更新觀測站");
+      }));
+      document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => UI.copy(b.dataset.copy, "已複製專屬網址"));
+      document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const s = RC.get(), cp = RC.cpById(s, b.dataset.del); if (cp.core) return UI.toast("核心觀測站不能刪除"); if (!confirm(`刪除「${cp.name}」？`)) return; s.checkpoints = s.checkpoints.filter(c => c !== cp); s.staffMode = 0; RC.save(); });
+      $("#startT").value = RC.fmtClock(st.teams.ntu.start); $("#pace").value = RC.fmtMS(st.assumedPace);
+    }
+  }
+  $("#addCp").onclick = () => {
+    const km = prompt("新觀測站的公里數（0–4.2，例如 1.0）"); if (km == null) return;
+    const v = +km; const s = RC.get(); if (!(v > 0 && v < s.legKm)) return UI.toast("公里數要大於 0、小於 4.2");
+    s.checkpoints.push({ id: "cp" + Date.now().toString(36), name: `${v}K 觀測站`, km: v, enabled: true, paused: false, core: false, reporter: `標兵 ${String.fromCharCode(65 + s.checkpoints.length)}`, activeFrom: 1, activeTo: null });
+    s.staffMode = 0; if (s.mode === "sim") RC.simApply(s); RC.save(); UI.toast("已新增觀測站");
+  };
+  $("#startT").onchange = e => { const s = RC.get(), t = RC.parseClock(e.target.value, s.teams.ntu.start); if (t == null) return UI.toast("格式：07:30:00"); RC.TEAMS.forEach(x => s.teams[x].start = t); if (s.mode === "sim") RC.simApply(s); RC.save(); };
+  $("#pace").onchange = e => { const v = parseMS(e.target.value); if (!v) return UI.toast("格式：4:30"); const s = RC.get(); s.assumedPace = v; RC.save(); };
+  $("#wNtu").oninput = whatIf; $("#wNccu").oninput = whatIf;
+  $("#rng").onchange = e => { const s = RC.get(); s.estimates.nccuRange = +e.target.value; RC.save(); };
+  $("#rng").oninput = e => { $("#oRng").textContent = e.target.value; };
+
+  function render() {
+    const st = RC.get();
+    UI.refreshMode(); kpis(st); legTable(st); proj(st);
+    $("#aiList").innerHTML = RC.analysis(st).map(x => `<li>${x}</li>`).join("");
+    monitor(st); cfg(st);
+  }
+  RC.onChange(render);
+  render();
+})();
+</script>
+</body>
+</html>

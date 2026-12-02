@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>即時戰情｜2026 全國E馬 台大EMBA 戰情中心（Prototype）</title>
+<meta name="description" content="2026 全國EMBA校園馬拉松接力賽 全馬組 台大 vs 政大 即時戰情中心 Prototype（模擬資料，非正式成績）">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0A1C3F">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Anton&family=Oswald:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main class="wrap">
+  <section id="board" aria-live="polite"></section>
+
+  <section class="sec" id="legSec">
+    <div class="sec-h"><span class="en">THIS LEG</span><h2>本棒即時攻防</h2><span class="note">紅＝台大・藍＝政大</span></div>
+    <div class="legtabs" id="legTabs"></div>
+    <div class="card" id="track" style="margin-top:6px"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">AI REPORT</span><h2>AI 即時戰報</h2></div>
+    <div id="ai"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">TREND</span><h2>累計攻防趨勢</h2><span class="note">正值＝台大領先</span></div>
+    <div class="card" id="trend"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="en">10 LEGS</span><h2>十棒對戰成績</h2><span class="note">點一棒看分段攻防</span></div>
+    <div id="legs"></div>
+  </section>
+
+  <div class="foot">
+    <p><b>Prototype｜模擬資料｜非正式賽事成績。</b>差距只用「同一棒、同一觀測點」雙方的累計時間計算；一隊還沒通過時，保留上一個已確認的差距。概估距離是用假設配速換算的估算值。</p>
+    <p>目前資料只存在這個瀏覽器（同一台裝置的不同分頁會自動同步），不同手機之間還沒有連線；正式版會改用雲端資料庫即時同步。</p>
+  </div>
+</main>
+<script src="assets/core.js"></script>
+<script src="assets/ui.js"></script>
+<script>
+(function () {
+  UI.header("live");
+  let pick = null;   // 使用者自己點選的棒次；null＝跟著最新棒次
+  function render() {
+    const st = RC.get();
+    UI.refreshMode();
+    UI.board(document.getElementById("board"));
+    const focus = RC.focusLeg(st), leg = pick || focus;
+    document.getElementById("legTabs").innerHTML = Array.from({ length: st.legs }, (_, i) => i + 1).map(L =>
+      `<button type="button" data-leg="${L}" class="${L === leg ? "on" : ""} ${L === focus ? "live" : ""}">第 ${L} 棒</button>`).join("");
+    document.querySelectorAll("#legTabs button").forEach(b => b.addEventListener("click", () => { const L = +b.dataset.leg; pick = L === focus ? null : L; render(); }));
+    UI.track(document.getElementById("track"), leg);
+    UI.ai(document.getElementById("ai"));
+    UI.trend(document.getElementById("trend"));
+    UI.legs(document.getElementById("legs"));
+  }
+  RC.onChange(render);
+  render();
+})();
+</script>
+</body>
+</html>
