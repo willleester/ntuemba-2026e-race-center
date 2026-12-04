@@ -61,6 +61,7 @@
 
   <section class="sec" id="cfg">
     <div class="sec-h"><span class="en">SETTINGS</span><h2>賽事及觀測站設定</h2></div>
+    <div class="card" id="offBox" style="margin-bottom:10px"></div>
     <div class="card" id="cloudBox" style="margin-bottom:10px"></div>
     <div class="card">
       <div class="small muted" style="margin-bottom:6px">標兵人數快速配置</div>
@@ -83,6 +84,7 @@
 </main>
 <script src="assets/core.js"></script>
 <script src="assets/cloud.js"></script>
+<script src="assets/official.js"></script>
 <script src="assets/ui.js"></script>
 <script>
 (function () {
@@ -262,6 +264,7 @@
     UI.refreshMode(); kpis(st); legTable(st); proj(st);
     $("#aiList").innerHTML = RC.analysis(st).map(x => `<li>${x}</li>`).join("");
     monitor(st); cfg(st); if (!busy) cloudPanel();
+    if (document.activeElement?.id !== "offBib") { $("#offBox").innerHTML = RC.officialPanel(); RC.bindOfficialPanel(); }   // 大會成績、政大隊號
   }
   RC.onChange(render);
   render();

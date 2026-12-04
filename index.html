@@ -15,6 +15,7 @@
 <div id="hdr"></div>
 <main class="wrap">
   <section id="board" aria-live="polite"></section>
+  <p class="small" id="offLine" style="margin:6px 2px 0;opacity:.8"></p>
 
   <section class="sec" id="legSec">
     <div class="sec-h"><span class="en">THIS LEG</span><h2>本棒即時攻防</h2><span class="note">紅＝台大・藍＝政大</span></div>
@@ -44,6 +45,7 @@
 </main>
 <script src="assets/core.js"></script>
 <script src="assets/cloud.js"></script>
+<script src="assets/official.js"></script>
 <script>if (RC.isCloud) document.getElementById("srcFoot").textContent = "雲端同步模式：資料來自 Firebase 雲端資料庫，各站標兵回報後這個畫面會自動更新，不用重新整理。";</script>
 <script src="assets/ui.js"></script>
 <script>
@@ -54,6 +56,7 @@
     const st = RC.get();
     UI.refreshMode();
     UI.board(document.getElementById("board"));
+    document.getElementById("offLine").innerHTML = st.mode === "sim" ? "" : RC.officialLine();
     const focus = RC.focusLeg(st), leg = pick || focus;
     document.getElementById("legTabs").innerHTML = Array.from({ length: st.legs }, (_, i) => i + 1).map(L =>
       `<button type="button" data-leg="${L}" class="${L === leg ? "on" : ""} ${L === focus ? "live" : ""}">第 ${L} 棒</button>`).join("");

@@ -8,7 +8,7 @@
   "use strict";
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const VERSION = "scout-v3";
+  const VERSION = "scout-v4";
   const CLOUD = RC.isCloud;
   let claim = null, claimChecked = false, claimBusy = false;   // 雲端授權：{ cpId, name }
 
@@ -63,7 +63,8 @@
     return [...out.values()];
   }
   const live = (list, team, leg) => list.filter(e => e.teamId === team && e.legNumber === leg && e.status !== "void").sort((a, b) => b.reportedAt - a.reportedAt)[0];
-  const nextLeg = (list, team) => { for (let L = 1; L <= st().legs; L++) if (!live(list, team, L)) return L; return null; };
+  // 下一棒：自己沒按過、大會也還沒有成績的第一棒（大會成績已出來的棒次不用再按）
+  const nextLeg = (list, team) => { for (let L = 1; L <= st().legs; L++) if (!live(list, team, L) && !(RC.officialEvent && RC.officialEvent(st(), team, L, cp().id))) return L; return null; };
   const counts = () => { const c = { saved: 0, sending: 0, synced: 0, failed: 0 }; local.forEach(e => c[e.syncState] = (c[e.syncState] || 0) + 1); return c; };
   const unsynced = () => [...local.values()].filter(e => e.syncState !== "synced");
 
@@ -217,7 +218,10 @@
           <label class="field" style="margin:0 0 8px">你的名字<input id="cName" maxlength="20" value="${esc(S.name)}" placeholder="例如 王小明"></label>
           <button type="button" class="btn pri block" id="cGo" ${claimBusy ? "disabled" : ""}>${claimBusy ? "確認中…" : "確認授權"}</button>
           ${claim && claim.cpId !== c.id ? `<p class="small" style="margin:6px 0 0">這支手機目前授權的是「${esc((RC.cpById(st(), claim.cpId) || {}).name || claim.cpId)}」。</p>` : ""}</div>`;
-    return `${cloudCard}${sim ? `<div class="warn"><b>目前戰情是「情境模擬」資料。</b>要親自體驗按按鈕，請按下面的按鈕：清空模擬資料、以現在時間雙方開跑。<button type="button" class="btn pri block" id="goManual">開始手動體驗</button></div>` : ""}
+    const raceDay = Date.now() > RC.RACE_START - 3 * 3600e3 && Date.now() < RC.RACE_START + 8 * 3600e3;
+    return `${cloudCard}${sim ? `<div class="warn"><b>目前戰情是「情境模擬」資料。</b>${raceDay ? "比賽日請按「比賽開始」：清空模擬資料，以 07:30 鳴槍為起跑時間。" : "要親自體驗按按鈕，請按下面的按鈕：清空模擬資料、以現在時間雙方開跑。"}
+        ${raceDay ? `<button type="button" class="btn pri block" id="goRace">比賽開始（07:30 起跑）</button>` : ""}
+        <button type="button" class="btn ${raceDay ? "" : "pri "}block" id="goManual" style="margin-top:6px">開始手動體驗（現在開跑）</button></div>` : ""}
       ${off ? `<div class="warn">「${esc(c.name)}」目前${c.enabled ? "暫停回報" : "未啟用"}。請到「設定」換觀測站，或請領隊在戰情中心開啟。</div>` : ""}
       ${!online() ? `<div class="warn">📴 離線中：照常按就好，通過時間已存在手機，恢復連線會自動上傳。</div>` : ""}
       <div class="pads">${pad("ntu")}${pad("nccu")}</div>
@@ -226,6 +230,7 @@
         <button type="button" data-miss="ntu" ${sim || off ? "disabled" : ""}>台大漏記</button>
         <button type="button" data-miss="nccu" ${sim || off ? "disabled" : ""}>政大漏記</button>
       </div>
+      ${RC.officialLine && !sim ? `<p class="small" style="margin:10px 2px 0">${RC.officialLine()}</p>` : ""}
       <p class="small mut" style="margin:10px 2px 0">按下瞬間就記錄時間（不用等網路）；${S.debounce} 秒內連按同一隊會被忽略。${"wakeLock" in navigator ? (wakeLock ? "螢幕保持開啟中。" : "") : "這支手機不支援自動保持螢幕開啟，請把「自動鎖定」調成 5 分鐘以上。"}</p>`;
   }
 
@@ -269,6 +274,9 @@
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const base = location.href.split("?")[0];
     return `<h2>設定</h2>
+      ${RC.officialPanel ? `<div class="info">${RC.officialPanel()}
+        <button type="button" class="btn block" id="goRace2" style="margin-top:10px" ${CLOUD ? "disabled" : ""}>比賽開始（07:30 起跑、1 位標兵在交棒區）</button>
+        <p class="small mut" style="margin:6px 0 0">${CLOUD ? "雲端模式的起跑時間由領隊在教練頁設定。" : "會清空這支手機的練習紀錄，起跑時間設成 12/6 07:30。"}</p></div>` : ""}
       <div class="info">
         <label class="field">標兵姓名或代號<input id="sName" value="${esc(S.name)}" placeholder="${esc(cp().reporter)}" maxlength="20"></label>
         <label class="field">負責的觀測站<select id="sCp">${RC.cpsSorted(s).map(c => `<option value="${c.id}" ${c.id === S.cpId ? "selected" : ""}>${esc(c.name)}（${c.km}K）${c.enabled ? "" : "・未啟用"}</option>`).join("")}</select></label>
@@ -306,7 +314,7 @@
   function render() {
     header();
     const m = $("#main"), y = m.scrollTop;
-    const keep = ["#cCode", "#cName"].map(id => { const el = $(id); return el ? [id, el.value, document.activeElement === el] : null; }).filter(Boolean);   // 雲端資料更新時不要清掉正在輸入的授權碼
+    const keep = ["#cCode", "#cName", "input#offBib"].map(id => { const el = $(id); return el ? [id, el.value, document.activeElement === el] : null; }).filter(Boolean);   // 雲端資料更新時不要清掉正在輸入的授權碼
     m.innerHTML = S.tab === "log" ? vLog() : S.tab === "live" ? vLive() : S.tab === "set" ? vSet() : vTimer();
     if (S.tab !== "timer") m.scrollTop = y;
     keep.forEach(([id, v, f]) => { const el = $(id); if (el) { el.value = v; if (f) el.focus(); } });
@@ -321,6 +329,11 @@
       if (!confirm("開始手動體驗？\n會清空模擬資料，並以現在時間作為台大、政大起跑時間。")) return;
       RC.startManual(Date.now()); local.clear(); if (idbOK) await DB.clear().catch(() => {}); toast("已開始：雙方以現在時間開跑"); render();
     });
+    ["#goRace", "#goRace2"].forEach(id => $(id) && $(id).addEventListener("click", async () => {
+      if (!confirm("比賽開始？\n會清空這支手機的練習紀錄，台大、政大起跑時間設成 12/6 07:30。")) return;
+      RC.startRace(); local.clear(); if (idbOK) await DB.clear().catch(() => {}); S.cpId = RC.coreCp(st()).id; saveSettings(); S.tab = "timer"; toast("已開始：07:30 起跑，交棒區計時"); render();
+    }));
+    RC.bindOfficialPanel && RC.bindOfficialPanel();
     ["#resync", "#resync2"].forEach(id => $(id) && $(id).addEventListener("click", () => sync(true)));
     const on = (id, ev, fn) => $(id) && $(id).addEventListener(ev, fn);
     on("#sName", "change", e => { S.name = e.target.value.trim(); saveSettings(); render(); });

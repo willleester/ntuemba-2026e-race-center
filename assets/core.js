@@ -37,8 +37,8 @@
 
   function defaultCheckpoints() {
     return [
-      { id: "cp21", name: "2.1K 觀測站", km: 2.1, enabled: true, paused: false, core: false, reporter: "標兵 A", activeFrom: 1, activeTo: null },
-      { id: "cp35", name: "3.5K 觀測站", km: 3.5, enabled: true, paused: false, core: false, reporter: "標兵 B", activeFrom: 1, activeTo: null },
+      { id: "cp21", name: "2.1K 觀測站", km: 2.1, enabled: false, paused: false, core: false, reporter: "標兵 A", activeFrom: 1, activeTo: null },
+      { id: "cp35", name: "3.5K 觀測站", km: 3.5, enabled: false, paused: false, core: false, reporter: "標兵 B", activeFrom: 1, activeTo: null },
       { id: "cp42", name: "4.2K 終點／交棒區", km: 4.2, enabled: true, paused: false, core: true, reporter: "標兵 C", activeFrom: 1, activeTo: null }
     ];
   }
@@ -53,7 +53,7 @@
         nccu: { id: "nccu", name: "政大", full: "政大 全馬隊", start: SIM_START, runners: Array(10).fill("") }
       },
       checkpoints: defaultCheckpoints(),
-      staffMode: 3,
+      staffMode: 1,                   // 12/4 Will：大會成績每 5 分鐘抓得到，改成一位標兵（交棒區）就夠
       events: [],
       estimates: { ntu: BASE.slice(), nccu: BASE.slice(), nccuRange: 10 },
       assumedPace: 270,               // 概估距離用的假設配速（秒／公里）
@@ -154,13 +154,23 @@
 
   /* ---------- 計算 ---------- */
   const TIMED = e => e.status === "ok" || e.status === "flag";
+  // 大會正式成績（official.js 每分鐘讀一次）：交棒區有大會時間就用大會的，蓋過標兵按的時間。只在記憶體，不寫回雲端。
+  RC.official = { events: [], bibs: {}, teams: [], updated: null, error: null };
+  const offEv = (st, team, leg, cpId) => {
+    if (st.mode === "sim" || !RC.official.events.length || cpId !== RC.coreCp(st).id) return null;
+    const e = RC.official.events.find(x => x.teamId === team && x.legNumber === leg);
+    return e ? Object.assign({}, e, { checkpointId: cpId, observedAt: st.teams[team].start + e.cumSec * 1000 }) : null;
+  };
+  RC.officialEvent = offEv;
   // 某隊某棒某觀測站的有效觀測（同一格有多筆時取最後回報那筆，並列為異常）
   RC.obsEvent = (st, team, leg, cpId) => {
+    const o = offEv(st, team, leg, cpId); if (o) return o;
     let best = null;
     for (const e of st.events) if (e.teamId === team && e.legNumber === leg && e.checkpointId === cpId && TIMED(e) && (!best || e.reportedAt >= best.reportedAt)) best = e;
     return best;
   };
   RC.cellEvent = (st, team, leg, cpId) => {   // 包含「漏記待補登」
+    const o = offEv(st, team, leg, cpId); if (o) return o;
     let best = null;
     for (const e of st.events) if (e.teamId === team && e.legNumber === leg && e.checkpointId === cpId && e.status !== "void" && (!best || e.reportedAt >= best.reportedAt)) best = e;
     return best;
@@ -390,6 +400,11 @@
     st.events = [];   // 新的一場：模擬與舊的手動資料都清掉
     TEAMS.forEach(t => { st.teams[t].start = startMs || Date.now(); });
     RC.save();
+  };
+  // 12/6 正式比賽：A 組 07:30 鳴槍，一位標兵在交棒區（大會成績會自動補上、校正）
+  RC.RACE_START = SIM_START;
+  RC.startRace = function () {
+    const st = RC.get(); RC.setStaffMode(st, 1); RC.startManual(RC.RACE_START);
   };
 
   /* ---------- AI 戰報（模擬：規則＋範本，數字全部來自上面的計算） ---------- */
